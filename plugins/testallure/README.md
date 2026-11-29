@@ -155,6 +155,7 @@ func TestAllureExample(t *testing.T) {
 		// Test metadata is automatically mapped to Allure
 		axiom.WithCaseMeta(
 			axiom.WithMetaEpic("authentication"),
+			axiom.WithMetaOwner("auth-team"),
 			axiom.WithMetaFeature("login"),
 			axiom.WithMetaStory("valid credentials"),
 			axiom.WithMetaSeverity(axiom.SeverityCritical),

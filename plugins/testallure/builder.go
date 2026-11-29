@@ -31,6 +31,9 @@ func BuildAllureOptions(cfg *axiom.Config) []allure.Option {
 	if cfg.Meta.Epic != "" {
 		options = append(options, allure.WithEpic(cfg.Meta.Epic))
 	}
+	if cfg.Meta.Owner != "" {
+		options = append(options, allure.WithOwner(cfg.Meta.Owner))
+	}
 	if cfg.Meta.Suite != "" {
 		options = append(options, allure.WithSuite(cfg.Meta.Suite))
 	}

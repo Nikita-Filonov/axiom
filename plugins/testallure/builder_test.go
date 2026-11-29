@@ -17,6 +17,7 @@ func TestBuildAllureOptions_AllFields(t *testing.T) {
 		Meta: axiom.Meta{
 			Tags:        []string{"fast", "api"},
 			Epic:        "Epic1",
+			Owner:       "auth-team",
 			Suite:       "Suite1",
 			Story:       "Story1",
 			Layer:       "API",
@@ -28,8 +29,7 @@ func TestBuildAllureOptions_AllFields(t *testing.T) {
 			Issues:      []string{"AXIOM-42", "", "API/7"},
 			TestCases:   []string{"", "USERS-001"},
 			Labels: map[string]string{
-				"team":  "backend",
-				"owner": "nikita",
+				"team": "backend",
 			},
 		},
 		Case: &axiom.Case{
@@ -56,7 +56,7 @@ func TestBuildAllureOptions_AllFields(t *testing.T) {
 	assertLabelValues(t, result.Labels, "subSuite", "SubSuite1")
 	assertLabelValues(t, result.Labels, "parentSuite", "ParentSuite1")
 	assertLabelValues(t, result.Labels, "team", "backend")
-	assertLabelValues(t, result.Labels, "owner", "nikita")
+	assertLabelValues(t, result.Labels, "owner", "auth-team")
 	assert.ElementsMatch(t, []model.Link{
 		{
 			Name: "AXIOM-42",
@@ -84,8 +84,9 @@ func TestBuildAllureOptions_OnlyLabels(t *testing.T) {
 	cfg := &axiom.Config{
 		Meta: axiom.Meta{
 			Labels: map[string]string{
-				"a": "1",
-				"b": "2",
+				"a":     "1",
+				"b":     "2",
+				"owner": "auth-team",
 			},
 		},
 	}
@@ -94,6 +95,7 @@ func TestBuildAllureOptions_OnlyLabels(t *testing.T) {
 
 	assertLabelValues(t, result.Labels, "a", "1")
 	assertLabelValues(t, result.Labels, "b", "2")
+	assertLabelValues(t, result.Labels, "owner", "auth-team")
 }
 
 func TestBuildAllureOptions_SeverityConversion(t *testing.T) {

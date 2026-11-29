@@ -45,6 +45,7 @@ func TestPlugin_ReportsTestStepsAndArtefacts(t *testing.T) {
 		axiom.WithCaseName("user can login"),
 		axiom.WithCaseDescription("Valid credentials create a session."),
 		axiom.WithCaseMeta(
+			axiom.WithMetaOwner("auth-team"),
 			axiom.WithMetaFeature("login"),
 			axiom.WithMetaSeverity(axiom.SeverityCritical),
 		),
@@ -71,6 +72,7 @@ func TestPlugin_ReportsTestStepsAndArtefacts(t *testing.T) {
 	assert.Equal(t, "Valid credentials create a session.", result.Description)
 	assert.Equal(t, model.StatusPassed, result.Status)
 	assertLabelValues(t, result.Labels, "ALLURE_ID", "AUTH-1")
+	assertLabelValues(t, result.Labels, "owner", "auth-team")
 	assertLabelValues(t, result.Labels, "feature", "login")
 	assertLabelValues(t, result.Labels, "severity", "critical")
 
