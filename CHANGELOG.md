@@ -195,7 +195,10 @@ Plugin releases using these wrappers must depend on a core release with the Oper
 
 ## Independently versioned plugins
 
-The following 2026-11-24 releases require Axiom core `v1.22.0` and should be published after the core module.
+### testallure v0.45.0 — 2026-11-29
+
+- Added support for `axiom.WithMetaOwner` in Allure reports. The responsible person or team is recorded as the
+  standard `owner` label.
 
 ### testallure v0.44.0 — 2026-11-24
 
@@ -392,11 +395,11 @@ The following 2026-11-24 releases require Axiom core `v1.22.0` and should be pub
 ### Plugin release index
 
 The table shows the first plugin version since 2026-03-26 and the latest version
-documented here as of 2026-11-24. Plugin versions are independent of the core version.
+documented here as of 2026-11-29. Plugin versions are independent of the core version.
 
 | Plugin           | First version in period | Latest version     |
 |------------------|-------------------------|--------------------|
-| `testallure`     | `v0.13.0`               | `v0.44.0`          |
+| `testallure`     | `v0.13.0`               | `v0.45.0`          |
 | `testassert`     | `v0.10.0`               | `v0.34.0`          |
 | `testenv`        | `v0.1.0`                | `v0.7.0`           |
 | `testexplain`    | `v0.1.0`                | `v0.22.0`          |
