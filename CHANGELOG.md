@@ -203,6 +203,62 @@ Plugin releases using these wrappers must depend on a core release with the Oper
 
 ## Independently versioned plugins
 
+### testallure v0.46.0 — 2026-12-10
+
+- Updated the minimum Axiom core dependency to `v1.23.0`.
+
+### testassert v0.35.0 — 2026-12-10
+
+- Updated the minimum Axiom core dependency to `v1.23.0`.
+
+### testenv v0.8.0 — 2026-12-10
+
+- Updated the minimum Axiom core dependency to `v1.23.0`.
+
+### testexplain v0.23.0 — 2026-12-10
+
+- Updated the minimum Axiom core dependency to `v1.23.0`.
+
+### testflags v0.10.0 — 2026-12-10
+
+- Updated the minimum Axiom core dependency to `v1.23.0`.
+
+### testjunit v0.7.0 — 2026-12-10
+
+- Updated the minimum Axiom core dependency to `v1.23.0`.
+
+### testleaks v0.6.0 — 2026-12-10
+
+- Updated the minimum Axiom core dependency to `v1.23.0`.
+
+### testlogger v0.37.0 — 2026-12-10
+
+- Updated the minimum Axiom core dependency to `v1.23.0`.
+
+### testotel v0.7.0 — 2026-12-10
+
+- Updated the minimum Axiom core dependency to `v1.23.0`.
+
+### testquarantine v0.17.0 — 2026-12-10
+
+- Updated the minimum Axiom core dependency to `v1.23.0`.
+
+### teststats v0.40.0 — 2026-12-10
+
+- Updated the minimum Axiom core dependency to `v1.23.0`.
+
+### testtags v0.38.0 — 2026-12-10
+
+- Updated the minimum Axiom core dependency to `v1.23.0`.
+
+### testtimeout v0.18.0 — 2026-12-10
+
+- Updated the minimum Axiom core dependency to `v1.23.0`.
+
+### testtracing v0.23.0 — 2026-12-10
+
+- Updated the minimum Axiom core dependency to `v1.23.0`.
+
 ### testallure v0.45.0 — 2026-11-29
 
 - Added support for `axiom.WithMetaOwner` in Allure reports. The responsible person or team is recorded as the
@@ -403,24 +459,24 @@ Plugin releases using these wrappers must depend on a core release with the Oper
 ### Plugin release index
 
 The table shows the first plugin version since 2026-03-26 and the latest version
-documented here as of 2026-11-29. Plugin versions are independent of the core version.
+documented here as of 2026-12-10. Plugin versions are independent of the core version.
 
 | Plugin           | First version in period | Latest version     |
 |------------------|-------------------------|--------------------|
-| `testallure`     | `v0.13.0`               | `v0.45.0`          |
-| `testassert`     | `v0.10.0`               | `v0.34.0`          |
-| `testenv`        | `v0.1.0`                | `v0.7.0`           |
-| `testexplain`    | `v0.1.0`                | `v0.22.0`          |
-| `testflags`      | `v0.1.0`                | `v0.9.0`           |
-| `testjunit`      | `v0.1.0`                | `v0.6.0`           |
-| `testleaks`      | `v0.1.0`                | `v0.5.0`           |
-| `testlogger`     | `v0.12.0`               | `v0.36.0`          |
-| `testotel`       | `v0.1.0`                | `v0.6.0`           |
-| `testquarantine` | `v0.1.0`                | `v0.16.0`          |
-| `teststats`      | `v0.13.0`               | `v0.39.0`          |
-| `testtags`       | `v0.13.0`               | `v0.37.0`          |
-| `testtimeout`    | `v0.1.0`                | `v0.17.0`          |
-| `testtracing`    | `v0.1.0`                | `v0.22.0`          |
+| `testallure`     | `v0.13.0`               | `v0.46.0`          |
+| `testassert`     | `v0.10.0`               | `v0.35.0`          |
+| `testenv`        | `v0.1.0`                | `v0.8.0`           |
+| `testexplain`    | `v0.1.0`                | `v0.23.0`          |
+| `testflags`      | `v0.1.0`                | `v0.10.0`          |
+| `testjunit`      | `v0.1.0`                | `v0.7.0`           |
+| `testleaks`      | `v0.1.0`                | `v0.6.0`           |
+| `testlogger`     | `v0.12.0`               | `v0.37.0`          |
+| `testotel`       | `v0.1.0`                | `v0.7.0`           |
+| `testquarantine` | `v0.1.0`                | `v0.17.0`          |
+| `teststats`      | `v0.13.0`               | `v0.40.0`          |
+| `testtags`       | `v0.13.0`               | `v0.38.0`          |
+| `testtimeout`    | `v0.1.0`                | `v0.18.0`          |
+| `testtracing`    | `v0.1.0`                | `v0.23.0`          |
 
 Notable plugin changes in this period:
 
