@@ -88,7 +88,7 @@ type capturingErrorTB struct {
 }
 
 func (t *capturingErrorTB) Errorf(format string, args ...any) {
-	t.TB.Helper()
+	t.Helper()
 	t.onError(fmt.Sprintf(format, args...))
 }
 

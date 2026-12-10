@@ -150,7 +150,7 @@ type prefixedTB struct {
 }
 
 func (t *prefixedTB) Logf(format string, args ...any) {
-	t.TB.Helper()
+	t.Helper()
 	t.TB.Logf("%s%s", t.prefix, fmt.Sprintf(format, args...))
 }
 

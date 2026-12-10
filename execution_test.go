@@ -152,7 +152,7 @@ type loggingTB struct {
 }
 
 func (t *loggingTB) Logf(format string, args ...any) {
-	t.TB.Helper()
+	t.Helper()
 	t.onLog(fmt.Sprintf(format, args...))
 	t.TB.Logf(format, args...)
 }
