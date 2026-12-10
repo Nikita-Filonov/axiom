@@ -20,6 +20,7 @@ Every retry attempt receives a **fresh** `Config`, ensuring deterministic test b
 
 - [Why Config exists](#why-config-exists)
 - [Attempt lifecycle](#attempt-lifecycle)
+- [Native and decorated tests](#native-and-decorated-tests)
 - [Named operations vs lifecycle](#named-operations-vs-lifecycle)
 - [Example](#example)
 - [Local State](#local-state)
@@ -60,6 +61,7 @@ Each attempt runs inside runtime test middleware:
 
 ```text
 case.start
+Build TB decorators
 TestWrap enter
   BeforeTest
   action
@@ -70,13 +72,29 @@ case.finish
 child subtests and testing.T.Cleanup callbacks
 ```
 
-A policy skip replaces this sequence with a single `case.skip` event.
+A policy skip emits `case.skip`, builds TB decorators, and enters test wrappers. Their continuation calls native
+Skip without running hooks, the body, or fixture teardown.
 
 Fixture cleanup is therefore able to use `cfg.Log`, `cfg.Step`, `cfg.Teardown`, `cfg.Assert`, and `cfg.Artefact` while
 attempt-scoped plugins are still active. `cfg.Setup` and `cfg.Teardown` execute their functions immediately; automatic
 end-of-attempt scheduling comes from the cleanup returned by a fixture.
 
 ---
+
+## Native and decorated tests
+
+| Accessor   | Type         | Purpose                                                       |
+|------------|--------------|---------------------------------------------------------------|
+| `cfg.T()`  | `*testing.T` | Native Go test, including APIs that require the concrete type |
+| `cfg.TB()` | `testing.TB` | The same test through decorators registered with `EmitTBWrap` |
+
+The decorator chain is built once per selected attempt, before test wrappers and hooks, and remains available during
+cleanup. Before construction, `TB()` returns the native test without applying decorators. With no native test it
+returns nil. Reading `TB()` does not trigger initialization.
+
+`RootT`, `SubT`, and `T()` retain their native types and bypass decorators. `testing.TB` does not include `Run`,
+`Parallel`, or `Deadline`; use `cfg.T()` for these methods. See [TB decorators](../runtime#decorating-testingtb)
+for plugin examples, ordering, and concurrency rules.
 
 ## Named operations vs lifecycle
 

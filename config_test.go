@@ -1,6 +1,7 @@
 package axiom_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/Nikita-Filonov/axiom"
@@ -23,6 +24,72 @@ func TestConfig_T(t *testing.T) {
 
 	cfg.RootT = nil
 	assert.Nil(t, cfg.T())
+}
+
+func TestConfig_TB_BeforeExecution(t *testing.T) {
+	cfg := &axiom.Config{
+		RootT: t,
+		Runtime: axiom.NewRuntime(axiom.WithRuntimeTBWrap(func(next testing.TB) testing.TB {
+			t.Fatal("reading TB before execution must not construct wrappers")
+			return next
+		})),
+	}
+	assert.Same(t, t, cfg.TB())
+
+	t.Run("subtest", func(subT *testing.T) {
+		cfg.SubT = subT
+		assert.Same(t, subT, cfg.TB())
+	})
+
+	cfg.SubT = nil
+	cfg.RootT = nil
+	assert.Nil(t, cfg.TB(), "a missing native test must not become a typed nil interface")
+}
+
+func TestConfig_TB_RejectsNilDecoratorResult(t *testing.T) {
+	cfg := &axiom.Config{
+		SubT: t,
+		Runtime: axiom.NewRuntime(axiom.WithRuntimeTBWrap(func(testing.TB) testing.TB {
+			return nil
+		})),
+	}
+	spec := cfg.Spec(func(*axiom.Config) {})
+	assert.PanicsWithValue(t, "axiom: TB wrapper returned nil", func() {
+		spec.Around(func() { t.Fatal("nil decorator must not reach the body") })
+	})
+}
+
+func TestConfig_TB_PluginInterceptsAssertionErrors(t *testing.T) {
+	var messages []string
+	plugin := func(cfg *axiom.Config) {
+		cfg.Runtime.EmitTBWrap(func(next testing.TB) testing.TB {
+			return &capturingErrorTB{
+				TB: next,
+				onError: func(message string) {
+					messages = append(messages, message)
+				},
+			}
+		})
+	}
+	runner := axiom.NewRunner(axiom.WithRunnerPlugins(plugin))
+	runner.RunCase(t, axiom.NewCase(), func(cfg *axiom.Config) {
+		matched := assert.Equal(cfg.TB(), 200, 500)
+		assert.False(t, matched)
+		assert.False(t, cfg.T().Failed(), "the decorator deliberately does not forward Errorf")
+	})
+	require.Len(t, messages, 1)
+	assert.Contains(t, messages[0], "expected: 200")
+	assert.Contains(t, messages[0], "actual  : 500")
+}
+
+type capturingErrorTB struct {
+	testing.TB
+	onError func(string)
+}
+
+func (t *capturingErrorTB) Errorf(format string, args ...any) {
+	t.TB.Helper()
+	t.onError(fmt.Sprintf(format, args...))
 }
 
 func TestConfig_Step_HooksOrder(t *testing.T) {

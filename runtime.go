@@ -1,5 +1,7 @@
 package axiom
 
+import "testing"
+
 // TestAction is the body executed for one test attempt.
 type TestAction func(cfg *Config)
 
@@ -11,6 +13,15 @@ type SetupAction func()
 
 // TeardownAction is the body of one named teardown operation.
 type TeardownAction func()
+
+// WrapTBAction decorates the testing.TB returned by Config.TB. Factories run
+// once per selected attempt, after native binding and before test wrappers,
+// including for declarative skips. Planning, excluded, and native-deselected
+// cases do not invoke them. Earlier registrations are outermost.
+// Return a non-nil testing.TB; delegate to next rather than Config.TB.
+// Allocate attempt-local state here and synchronize it for concurrent callers.
+// Factories may register native cleanup; they must not mutate runtime settings.
+type WrapTBAction func(next testing.TB) testing.TB
 
 // WrapTestAction surrounds a selected attempt, including a declarative skip.
 // Its continuation enters hooks and the body for DecisionRun, or calls native
@@ -55,6 +66,7 @@ type SinkArtefactAction func(a Artefact)
 // Runner and Case runtime settings are combined into each attempt's Config.
 // Earlier wrappers are outermost; sinks receive values in registration order.
 type Runtime struct {
+	TBWraps       []WrapTBAction
 	TestWraps     []WrapTestAction
 	StepWraps     []WrapStepAction
 	SetupWraps    []WrapSetupAction
@@ -79,6 +91,11 @@ func NewRuntime(options ...RuntimeOption) Runtime {
 	}
 
 	return r
+}
+
+// WithRuntimeTBWrap appends a decorator for Config.TB.
+func WithRuntimeTBWrap(w WrapTBAction) RuntimeOption {
+	return func(r *Runtime) { r.EmitTBWrap(w) }
 }
 
 // WithRuntimeTestWrap appends a wrapper around selected attempts, including skips.
@@ -125,6 +142,15 @@ func WithRuntimeAttemptSink(s SinkAttemptAction) RuntimeOption {
 // WithRuntimeArtefactSink appends a receiver for artefacts.
 func WithRuntimeArtefactSink(s SinkArtefactAction) RuntimeOption {
 	return func(r *Runtime) { r.EmitArtefactSink(s) }
+}
+
+// EmitTBWrap appends a non-nil testing.TB decorator. Register decorators before
+// execution; changing the list does not rebuild an attempt's existing chain.
+func (r *Runtime) EmitTBWrap(w WrapTBAction) {
+	if w == nil {
+		return
+	}
+	r.TBWraps = append(r.TBWraps, w)
 }
 
 // EmitTestWrap appends a non-nil test wrapper.
@@ -198,6 +224,18 @@ func (r *Runtime) EmitArtefactSink(s SinkArtefactAction) {
 		return
 	}
 	r.ArtefactSinks = append(r.ArtefactSinks, s)
+}
+
+// tb builds an attempt's testing.TB chain, with earlier wrappers outermost.
+func (r *Runtime) tb(native testing.TB) testing.TB {
+	wrapped := native
+	for i := len(r.TBWraps) - 1; i >= 0; i-- {
+		wrapped = r.TBWraps[i](wrapped)
+		if wrapped == nil {
+			panic("axiom: TB wrapper returned nil")
+		}
+	}
+	return wrapped
 }
 
 // step runs a named action through registered step wrappers.
@@ -277,6 +315,9 @@ func (r *Runtime) artefact(a Artefact) {
 func (r *Runtime) Copy() Runtime {
 	var result Runtime
 
+	if r.TBWraps != nil {
+		result.TBWraps = append([]WrapTBAction{}, r.TBWraps...)
+	}
 	if r.TestWraps != nil {
 		result.TestWraps = append([]WrapTestAction{}, r.TestWraps...)
 	}
@@ -314,6 +355,7 @@ func (r *Runtime) Join(other Runtime) Runtime {
 	result := r.Copy()
 
 	return Runtime{
+		TBWraps:       append(result.TBWraps, other.TBWraps...),
 		TestWraps:     append(result.TestWraps, other.TestWraps...),
 		StepWraps:     append(result.StepWraps, other.StepWraps...),
 		SetupWraps:    append(result.SetupWraps, other.SetupWraps...),

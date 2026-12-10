@@ -11,6 +11,7 @@ import (
 func TestNewRuntime_Defaults(t *testing.T) {
 	rt := axiom.NewRuntime()
 
+	assert.Empty(t, rt.TBWraps)
 	assert.Empty(t, rt.TestWraps)
 	assert.Empty(t, rt.StepWraps)
 	assert.Empty(t, rt.SetupWraps)
@@ -113,6 +114,7 @@ func TestWithRuntimeArtefactSink(t *testing.T) {
 func TestRuntime_EmitIgnoresNil(t *testing.T) {
 	rt := axiom.NewRuntime()
 
+	rt.EmitTBWrap(nil)
 	rt.EmitTestWrap(nil)
 	rt.EmitStepWrap(nil)
 	rt.EmitSetupWrap(nil)
@@ -123,6 +125,7 @@ func TestRuntime_EmitIgnoresNil(t *testing.T) {
 	rt.EmitAssertSink(nil)
 	rt.EmitArtefactSink(nil)
 
+	assert.Empty(t, rt.TBWraps)
 	assert.Empty(t, rt.TestWraps)
 	assert.Empty(t, rt.StepWraps)
 	assert.Empty(t, rt.SetupWraps)
@@ -132,6 +135,32 @@ func TestRuntime_EmitIgnoresNil(t *testing.T) {
 	assert.Empty(t, rt.EventSinks)
 	assert.Empty(t, rt.AssertSinks)
 	assert.Empty(t, rt.ArtefactSinks)
+}
+
+func TestRuntime_TBWrapCopyAndJoin(t *testing.T) {
+	first := func(next testing.TB) testing.TB { return next }
+	second := func(testing.TB) testing.TB { return nil }
+	runtime := axiom.NewRuntime(
+		axiom.WithRuntimeTBWrap(nil),
+		axiom.WithRuntimeTBWrap(first),
+	)
+	require.Len(t, runtime.TBWraps, 1)
+
+	copied := runtime.Copy()
+	copied.TBWraps[0] = second
+	assert.Same(t, t, runtime.TBWraps[0](t))
+	assert.Nil(t, copied.TBWraps[0](t))
+
+	other := axiom.NewRuntime(axiom.WithRuntimeTBWrap(second))
+	joined := runtime.Join(other)
+	require.Len(t, joined.TBWraps, 2)
+	assert.Same(t, t, joined.TBWraps[0](t))
+	assert.Nil(t, joined.TBWraps[1](t))
+
+	joined.TBWraps[0] = second
+	joined.TBWraps[1] = first
+	assert.Same(t, t, runtime.TBWraps[0](t))
+	assert.Nil(t, other.TBWraps[0](t))
 }
 
 func TestRuntime_LogCallsAllSinks(t *testing.T) {

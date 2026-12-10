@@ -16,6 +16,226 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestExecution_TBWrapLifecycle(t *testing.T) {
+	var order []string
+	var decorated testing.TB
+	wrap := func(name string) axiom.WrapTBAction {
+		return func(next testing.TB) testing.TB {
+			order = append(order, "build:"+name)
+			next.Cleanup(func() { order = append(order, "cleanup:"+name) })
+			return &loggingTB{
+				TB: next,
+				onLog: func(message string) {
+					order = append(order, name+":"+message)
+				},
+			}
+		}
+	}
+	check := func(cfg *axiom.Config, stage string) {
+		assert.Same(t, cfg.SubT, cfg.T())
+		assert.Same(t, decorated, cfg.TB())
+		cfg.TB().Logf("%s", stage)
+	}
+	plugin := func(cfg *axiom.Config) {
+		assert.Same(t, cfg.T(), cfg.TB(), "plugin installation must not build the chain")
+		cfg.Runtime.EmitTBWrap(wrap("plugin"))
+		cfg.Runtime.EmitTestWrap(func(next axiom.TestAction) axiom.TestAction {
+			return func(current *axiom.Config) {
+				decorated = current.TB()
+				check(current, "wrap")
+				next(current)
+			}
+		})
+	}
+	runner := axiom.NewRunner(
+		axiom.WithRunnerRuntime(axiom.WithRuntimeTBWrap(wrap("runner"))),
+		axiom.WithRunnerPlugins(plugin),
+		axiom.WithRunnerHooks(
+			axiom.WithBeforeTest(func(cfg *axiom.Config) { check(cfg, "before") }),
+			axiom.WithAfterTest(func(cfg *axiom.Config) { check(cfg, "after") }),
+		),
+		axiom.WithRunnerFixture("fixture", func(cfg *axiom.Config) (any, func(), error) {
+			check(cfg, "fixture")
+			return 1, func() { check(cfg, "release") }, nil
+		}),
+	)
+	testCase := axiom.NewCase(
+		axiom.WithCaseRuntime(axiom.WithRuntimeTBWrap(wrap("case"))),
+	)
+	runner.RunCase(t, testCase, func(cfg *axiom.Config) {
+		check(cfg, "body")
+		assert.Equal(t, 1, axiom.GetFixture[int](cfg, "fixture"))
+		cfg.T().Logf("native bypass")
+		cfg.TB().Cleanup(func() { check(cfg, "cleanup") })
+	})
+
+	want := []string{"build:plugin", "build:case", "build:runner"}
+	for _, stage := range []string{"wrap", "before", "body", "fixture", "after", "release", "cleanup"} {
+		want = append(want, "runner:"+stage, "case:"+stage, "plugin:"+stage)
+	}
+	want = append(want, "cleanup:runner", "cleanup:case", "cleanup:plugin")
+	assert.Equal(t, want, order)
+}
+
+func TestExecution_TBWrapSelection(t *testing.T) {
+	for _, excluded := range []bool{false, true} {
+		t.Run(fmt.Sprintf("excluded=%t", excluded), func(t *testing.T) {
+			var builds, cleanups, bodies int
+			runner := axiom.NewRunner(axiom.WithRunnerPlugins(func(cfg *axiom.Config) {
+				if excluded {
+					cfg.Attempt.Exclude("filtered")
+				}
+				cfg.Runtime.EmitTBWrap(func(next testing.TB) testing.TB {
+					builds++
+					assert.Same(t, cfg.SubT, next)
+					next.Cleanup(func() { cleanups++ })
+					return next
+				})
+			}))
+			runner.RunCase(t, axiom.NewCase(axiom.WithCaseSkip(axiom.SkipBecause("disabled"))), func(*axiom.Config) {
+				bodies++
+			})
+			want := 1
+			if excluded {
+				want = 0
+			}
+			assert.Equal(t, want, builds)
+			assert.Equal(t, want, cleanups)
+			assert.Zero(t, bodies)
+		})
+	}
+}
+
+func TestExecution_TBWrapParallelIsolation(t *testing.T) {
+	var wrappers sync.Map
+	var builds atomic.Int32
+	runner := axiom.NewRunner(
+		axiom.WithRunnerParallel(axiom.WithParallelEnabled()),
+		axiom.WithRunnerPlugins(func(cfg *axiom.Config) {
+			cfg.Runtime.EmitTBWrap(func(next testing.TB) testing.TB {
+				builds.Add(1)
+				var calls atomic.Int32
+				wrapped := &loggingTB{
+					TB:    next,
+					onLog: func(string) { calls.Add(1) },
+				}
+				_, loaded := wrappers.LoadOrStore(wrapped, true)
+				assert.False(t, loaded)
+				next.Cleanup(func() {
+					assert.Same(t, wrapped, cfg.TB())
+					assert.EqualValues(t, 8, calls.Load())
+				})
+				return wrapped
+			})
+		}),
+	)
+	t.Run("scope", func(t *testing.T) {
+		for i := range 4 {
+			runner.RunCase(t, axiom.NewCase(axiom.WithCaseName(fmt.Sprint(i))), func(cfg *axiom.Config) {
+				var workers sync.WaitGroup
+				for range 8 {
+					workers.Go(func() {
+						assert.Same(t, cfg.TB(), cfg.TB())
+						cfg.TB().Logf("worker")
+					})
+				}
+				workers.Wait()
+			})
+		}
+	})
+	assert.EqualValues(t, 4, builds.Load())
+}
+
+type loggingTB struct {
+	testing.TB
+	onLog func(string)
+}
+
+func (t *loggingTB) Logf(format string, args ...any) {
+	t.TB.Helper()
+	t.onLog(fmt.Sprintf(format, args...))
+	t.TB.Logf(format, args...)
+}
+
+func TestExecution_TBWrapNativeOutcomes(t *testing.T) {
+	for _, tc := range []struct {
+		mode   string
+		status string
+		fails  bool
+	}{
+		{mode: "error", status: "failed", fails: true},
+		{mode: "fatal", status: "failed", fails: true},
+		{mode: "native", status: "failed", fails: true},
+		{mode: "panic", status: "failed", fails: true},
+		{mode: "nil", status: "failed", fails: true},
+		{mode: "skip", status: "skipped"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			output, err := runCaseExecutionHelper(t,
+				"TestExecution_TBWrapHelperProcess/selected",
+				"AXIOM_TB_WRAP_MODE="+tc.mode,
+			)
+			if tc.fails {
+				require.Error(t, err, output)
+			} else {
+				require.NoError(t, err, output)
+			}
+			assert.Contains(t, output, "tb outcome="+tc.status)
+			assert.Contains(t, output, "tb builds=1 cleanups=1")
+			assert.NotContains(t, output, "unexpected continuation")
+			if tc.mode == "nil" {
+				assert.Contains(t, output, "axiom: TB wrapper returned nil")
+			}
+		})
+	}
+}
+
+func TestExecution_TBWrapHelperProcess(t *testing.T) {
+	if os.Getenv(caseExecutionHelperEnv) != "1" {
+		t.Skip("helper process")
+	}
+	mode := os.Getenv("AXIOM_TB_WRAP_MODE")
+	var builds, cleanups int
+	t.Cleanup(func() { t.Logf("tb builds=%d cleanups=%d", builds, cleanups) })
+	runner := axiom.NewRunner(axiom.WithRunnerPlugins(func(cfg *axiom.Config) {
+		cfg.Runtime.EmitTBWrap(func(next testing.TB) testing.TB {
+			builds++
+			next.Cleanup(func() { cleanups++ })
+			switch mode {
+			case "panic":
+				panic("TB constructor panic")
+			case "nil":
+				return nil
+			}
+			return &loggingTB{TB: next, onLog: func(string) {}}
+		})
+		cfg.Runtime.EmitAttemptSink(func(attempt axiom.Attempt) {
+			if attempt.Outcome != nil {
+				t.Logf("tb outcome=%s", attempt.Outcome.Status)
+			}
+		})
+	}))
+	runner.RunCase(t, axiom.NewCase(axiom.WithCaseName("selected")), func(cfg *axiom.Config) {
+		switch mode {
+		case "error":
+			assert.Equal(cfg.TB(), "expected", "actual")
+		case "fatal":
+			require.Equal(cfg.TB(), "expected", "actual")
+			t.Error("unexpected continuation")
+		case "native":
+			cfg.T().Error("native failure bypasses decorators")
+		case "skip":
+			cfg.TB().Skip("skip through decorator")
+			t.Error("unexpected continuation")
+		default:
+			t.Error("unexpected continuation")
+		}
+	})
+	runner.RunCase(t, axiom.NewCase(axiom.WithCaseName("filtered")), func(*axiom.Config) {
+		t.Error("unexpected continuation")
+	})
+}
+
 func TestExecutionAdapterReportsOnlyFinalAttempts(t *testing.T) {
 	submitted := axiom.Attempt{
 		RunID:  "original",
@@ -127,10 +347,16 @@ func TestExecution_RetryIdentityHelperProcess(t *testing.T) {
 
 	var pluginConfigs []*axiom.Config
 	var actionAttempts []axiom.Attempt
+	var wrappers []*loggingTB
 	runnerOptions := []axiom.RunnerOption{
 		axiom.WithRunnerRetry(axiom.WithRetryTimes(3)),
 		axiom.WithRunnerPlugins(func(cfg *axiom.Config) {
 			pluginConfigs = append(pluginConfigs, cfg)
+			cfg.Runtime.EmitTBWrap(func(next testing.TB) testing.TB {
+				wrapped := &loggingTB{TB: next, onLog: func(string) {}}
+				wrappers = append(wrappers, wrapped)
+				return wrapped
+			})
 		}),
 	}
 	if os.Getenv("AXIOM_EXECUTION_PARALLEL") == "1" {
@@ -140,6 +366,9 @@ func TestExecution_RetryIdentityHelperProcess(t *testing.T) {
 	t.Cleanup(func() {
 		require.Len(t, pluginConfigs, 3, "planning config and two attempt configs")
 		require.Len(t, actionAttempts, 2)
+		require.Len(t, wrappers, 2, "one chain per attempt, none during planning")
+		assert.NotSame(t, wrappers[0], wrappers[1])
+		assert.NotSame(t, wrappers[0].TB, wrappers[1].TB)
 		runID := pluginConfigs[0].Attempt.RunID
 		require.NotEmpty(t, runID)
 		matches := true
@@ -154,6 +383,7 @@ func TestExecution_RetryIdentityHelperProcess(t *testing.T) {
 			matches = assert.Equal(t, prepared.Number, attempt.Number) && matches
 			matches = assert.Equal(t, prepared.Decision, attempt.Decision) && matches
 			matches = assert.Nil(t, attempt.Outcome) && matches
+			matches = assert.Same(t, wrappers[i], pluginConfigs[i+1].TB()) && matches
 		}
 		if matches {
 			t.Log("execution retry identity verified")

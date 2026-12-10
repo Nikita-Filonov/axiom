@@ -90,6 +90,7 @@ one prefix rather than an accumulating series of prefixes; the declared Case nam
 | Need                                             | Use                                                           |
 |--------------------------------------------------|---------------------------------------------------------------|
 | Change metadata or skip policy before execution  | Mutate the current `Config` during installation.              |
+| Decorate testing methods used by assertions      | Register `cfg.Runtime.EmitTBWrap`; callers use `cfg.TB()`.    |
 | Surround a test, step, setup, or teardown action | Register the corresponding `cfg.Runtime.Emit*Wrap` callback.  |
 | Observe events, logs, assertions, or artefacts   | Register the corresponding `cfg.Runtime.Emit*Sink` callback.  |
 | Observe final outcomes and selection decisions   | Register `cfg.Runtime.EmitAttemptSink`.                       |

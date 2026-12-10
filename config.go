@@ -10,6 +10,10 @@ import (
 // Meta, Skip, Retry, Hooks, Context, Runtime, Parallel, and Fixtures contain
 // merged settings; Local holds state created during this attempt.
 type Config struct {
+	// tb holds the attempt's decorator chain, built before test wrappers.
+	// It remains unchanged through cleanup. Until initialized, TB falls back to T.
+	tb testing.TB
+
 	// RootT is the original *testing.T passed to the runner.
 	RootT *testing.T
 	// SubT is the *testing.T for the current subtest, when one is active.
@@ -43,6 +47,23 @@ func (c *Config) T() *testing.T {
 	}
 
 	return c.RootT
+}
+
+// TB returns the attempt's decorated testing.TB. Axiom builds the chain once,
+// before test wrappers and hooks, and retains it through native cleanup.
+// Before that point (including plugin installation and case.start/case.skip
+// events), or on a manually constructed Config, TB returns T without decoration.
+// If there is no native test, TB returns nil. Calling TB never builds wrappers.
+// Concurrent reads are supported after chain construction; decorators must
+// themselves support concurrent calls. T always returns the native *testing.T.
+func (c *Config) TB() testing.TB {
+	if c.tb != nil {
+		return c.tb
+	}
+	if native := c.T(); native != nil {
+		return native
+	}
+	return nil
 }
 
 // Log emits l as an Event and dispatches it to runtime log sinks.

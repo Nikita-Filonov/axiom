@@ -68,6 +68,7 @@ func (c *Config) spec(action TestAction) execution.Spec {
 		Bind: func(t *testing.T) { c.SubT = t },
 
 		Around: func(next func()) {
+			c.tb = c.Runtime.tb(c.T())
 			c.Runtime.test(c, func(cfg *Config) {
 				current = cfg
 				next()
