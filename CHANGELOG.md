@@ -5,6 +5,14 @@ versions and plugin versions are independent. The first core release in this per
 
 ## Core versions
 
+### v1.23.0 — 2026-12-10
+
+- Added `Config.TB()`, `WrapTBAction`, `Runtime.EmitTBWrap`, and `WithRuntimeTBWrap` for opt-in decoration of
+  testing methods. Each selected attempt builds one chain before test wrappers and hooks; earlier registrations
+  are outermost. Retries build fresh chains, and planning, exclusions, and native deselections do not invoke factories.
+- `Config.T()`, `RootT`, and `SubT` remain native `*testing.T` values. Existing integrations and engine lifecycle
+  behavior are unchanged. See [TB decorators](docs/runtime/README.md#decorating-testingtb) for usage and boundaries.
+
 ### v1.22.0 — 2026-11-24
 
 - Added `Attempt.Exclude(reason)` and typed Run, Skip, and Exclude decisions. Exclusion wins over inherited or
