@@ -5,6 +5,12 @@ versions and plugin versions are independent. The first core release in this per
 
 ## Core versions
 
+### v1.24.0 — 2026-12-14
+
+- Added `NewDebugLogf`, `NewInfoLogf`, `NewWarningLogf`, `NewErrorLogf`, and `NewFatalLogf` to create log
+  messages formatted with `fmt.Sprintf`. Emit them through `Config.Log`; existing constructors still accept plain text.
+- Added `WithLogTextf(format, args...)` to set a formatted message through log options.
+
 ### v1.23.0 — 2026-12-10
 
 - Added `Config.TB()`, `WrapTBAction`, `Runtime.EmitTBWrap`, and `WithRuntimeTBWrap` for opt-in decoration of
