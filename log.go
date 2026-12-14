@@ -1,5 +1,7 @@
 package axiom
 
+import "fmt"
+
 // LogLevel classifies a structured Log for runtime sinks.
 type LogLevel string
 
@@ -41,6 +43,11 @@ func WithLogText(text string) LogOption {
 	return func(l *Log) { l.Text = text }
 }
 
+// WithLogTextf sets the structured log message using [fmt.Sprintf].
+func WithLogTextf(format string, args ...any) LogOption {
+	return WithLogText(fmt.Sprintf(format, args...))
+}
+
 // WithLogLevel sets the level dispatched to log sinks.
 func WithLogLevel(level LogLevel) LogOption {
 	return func(l *Log) { l.Level = level }
@@ -54,12 +61,22 @@ func NewDebugLog(text string) Log {
 	)
 }
 
+// NewDebugLogf creates a debug-level log message using [fmt.Sprintf].
+func NewDebugLogf(format string, args ...any) Log {
+	return NewDebugLog(fmt.Sprintf(format, args...))
+}
+
 // NewInfoLog creates an info-level log message.
 func NewInfoLog(text string) Log {
 	return NewLog(
 		WithLogLevel(LogLevelInfo),
 		WithLogText(text),
 	)
+}
+
+// NewInfoLogf creates an info-level log message using [fmt.Sprintf].
+func NewInfoLogf(format string, args ...any) Log {
+	return NewInfoLog(fmt.Sprintf(format, args...))
 }
 
 // NewWarningLog creates a warning-level log message.
@@ -70,6 +87,11 @@ func NewWarningLog(text string) Log {
 	)
 }
 
+// NewWarningLogf creates a warning-level log message using [fmt.Sprintf].
+func NewWarningLogf(format string, args ...any) Log {
+	return NewWarningLog(fmt.Sprintf(format, args...))
+}
+
 // NewErrorLog creates an error-level log message.
 func NewErrorLog(text string) Log {
 	return NewLog(
@@ -78,10 +100,20 @@ func NewErrorLog(text string) Log {
 	)
 }
 
+// NewErrorLogf creates an error-level log message using [fmt.Sprintf].
+func NewErrorLogf(format string, args ...any) Log {
+	return NewErrorLog(fmt.Sprintf(format, args...))
+}
+
 // NewFatalLog creates a fatal-level log message.
 func NewFatalLog(text string) Log {
 	return NewLog(
 		WithLogLevel(LogLevelFatal),
 		WithLogText(text),
 	)
+}
+
+// NewFatalLogf creates a fatal-level log message using [fmt.Sprintf].
+func NewFatalLogf(format string, args ...any) Log {
+	return NewFatalLog(fmt.Sprintf(format, args...))
 }
