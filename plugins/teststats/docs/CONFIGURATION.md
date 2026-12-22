@@ -54,20 +54,3 @@ Relative paths are resolved when `Plugin` is created. For multiple test packages
 | Different output directories             | Each receives the snapshots                               |
 
 Directories are compared as absolute, cleaned paths. Symlink aliases are not resolved.
-
-## Local development
-
-From the Axiom repository root, create a workspace if none exists:
-
-```shell
-go work init . ./plugins/teststats
-```
-
-For an existing workspace:
-
-```shell
-go work use . ./plugins/teststats
-```
-
-This uses the local core and plugin together. Before releasing the plugin, release the core and update the
-plugin's core requirement.
