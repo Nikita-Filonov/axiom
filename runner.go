@@ -153,9 +153,8 @@ func WithRunnerFixtureKey[T any](key FixtureKey[T], build TypedFixture[T]) Runne
 		panic("fixture: nil constructor")
 	}
 
-	return WithRunnerFixture(key.name, func(cfg *Config) (any, func(), error) {
-		return build(cfg)
-	})
+	fixture := func(cfg *Config) (any, func(), error) { return build(cfg) }
+	return WithRunnerFixture(key.name, fixture)
 }
 
 // WithRunnerFixtures registers a batch of typed fixture definitions.
@@ -177,26 +176,21 @@ func WithRunnerResourcePolicy(options ...ResourcePolicyOption) RunnerOption {
 
 // WithRunnerResource registers a named resource constructed on first access
 // and shared for the Runner lifecycle.
-func WithRunnerResource(name string, rs Resource) RunnerOption {
-	return func(r *Runner) {
-		if r.Resources.Registry == nil {
-			r.Resources.Registry = map[string]Resource{}
-		}
-		r.Resources.Registry[name] = rs
-	}
+func WithRunnerResource(name string, rs Resource, options ...ResourceOption) RunnerOption {
+	register := WithResource(name, rs, options...)
+	return func(r *Runner) { register(&r.Resources) }
 }
 
 // WithRunnerResourceKey registers a typed resource definition. It panics for
 // an invalid key or nil constructor.
-func WithRunnerResourceKey[T any](key ResourceKey[T], build TypedResource[T]) RunnerOption {
+func WithRunnerResourceKey[T any](key ResourceKey[T], build TypedResource[T], options ...ResourceOption) RunnerOption {
 	key.validate()
 	if build == nil {
 		panic("resource: nil constructor")
 	}
 
-	return WithRunnerResource(key.name, func(r *Runner) (any, func(), error) {
-		return build(r)
-	})
+	resource := func(r *Runner) (any, func(), error) { return build(r) }
+	return WithRunnerResource(key.name, resource, options...)
 }
 
 // WithRunnerResources registers a batch of typed resource definitions.
