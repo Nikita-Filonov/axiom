@@ -3,15 +3,13 @@
 A `Case` represents a single test definition in Axiom. It specifies the test’s identity, metadata, fixtures, skip
 behavior, retry policy, parameters, plugins, and execution context.
 
-A `Case` is purely declarative: it describes the test but does not execute it. During execution, a `Runner` merges its
-own configuration with the Case and produces a runtime `Config` object. This model enables composable configuration,
-isolation, predictable overrides, and a consistent test lifecycle.
+A `Runner` merges its defaults with the `Case` to build a fresh `Config` for each attempt.
+`WithCaseFixturePolicy` [overrides fixture cleanup settings](../policies#fixture-overrides) for this case.
+Resource policies belong to the runner.
 
 ---
 
 ## Example
-
-The following example demonstrates all Case-level options in a single, self-contained test.
 
 ```go
 package example_test
