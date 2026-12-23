@@ -154,8 +154,13 @@ func TestLifecycleFailureAndDuplicateInstallation(t *testing.T) {
 		plugin(cfg)
 		plugin(cfg)
 		cfg.Event(axiom.NewEvent(axiom.EventTypeCaseStart))
-		cfg.Event(axiom.NewEvent(axiom.EventTypeFixtureSetupFailed,
-			axiom.WithEventName("database"), axiom.WithEventMessage("secret password")))
+		cfg.Event(
+			axiom.NewEvent(
+				axiom.EventTypeFixtureSetupFailed,
+				axiom.WithEventName("database"),
+				axiom.WithEventMessage("secret password"),
+			),
+		)
 		cfg.Event(axiom.NewEvent(axiom.EventTypeCaseFinish))
 	})
 

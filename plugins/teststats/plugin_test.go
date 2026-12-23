@@ -152,10 +152,20 @@ func TestPlugin_FirstLifecycleFailureFailsTheAttempt(t *testing.T) {
 			Case:  &axiom.Case{},
 		}
 		teststats.Plugin(teststats.WithStats(stats))(cfg)
-		cfg.Event(axiom.NewEvent(axiom.EventTypeFixtureSetupFailed, axiom.WithEventMessage("before start")))
+		cfg.Event(
+			axiom.NewEvent(
+				axiom.EventTypeFixtureSetupFailed,
+				axiom.WithEventMessage("before start"),
+			),
+		)
 		cfg.Event(axiom.NewEvent(axiom.EventTypeCaseStart))
 		cfg.Event(axiom.NewEvent(axiom.EventTypeCaseStart))
-		cfg.Event(axiom.NewEvent(axiom.EventTypeFixtureCleanupPanic, axiom.WithEventMessage("cleanup")))
+		cfg.Event(
+			axiom.NewEvent(
+				axiom.EventTypeFixtureCleanupPanic,
+				axiom.WithEventMessage("cleanup"),
+			),
+		)
 		cfg.Event(axiom.NewEvent(axiom.EventTypeStepPanic, axiom.WithEventMessage("step")))
 	})
 
