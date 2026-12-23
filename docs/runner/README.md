@@ -27,9 +27,10 @@ This layered model enables:
 - `Runner` starts and finishes once: `BeforeAll` runs at start, then `AfterAll` and resource cleanups run at finish.
 - By default, `RunCase` finishes the runner with its `*testing.T`. To share one runner across top-level tests, use
   [RunPackage](../package).
-- Fixtures are created per test attempt; resources are shared across cases and retries within a runner.
-- `Join` creates a separate runner. Already initialized resources and their cleanup callbacks are copied into it;
-  see [resource join semantics](../resource#join-semantics).
+- Fixtures are created per attempt. Resources are shared across cases and retries within a runner.
+  Configure [cleanup policies](../policies) separately for fixtures and resources.
+- `Join` creates a separate runner. By default it shares initialized resources and copies their cleanup callbacks.
+  See [resource join semantics](../resource#join-semantics) for other modes and ownership rules.
 - The joined runner's `Parent` and `Overlay` are copies of the receiver and argument of `Join` at the time of the
   call. Together they reconstruct the composition tree without changing when an original runner is reconfigured.
   `Runner.Copy` copies that tree. Individual settings do not retain Join history. Each Runner copy has fresh lifecycle guards.
@@ -41,7 +42,7 @@ This layered model enables:
 
 ## Example
 
-The following example demonstrates every Runner option in a single, self-contained configuration.
+This runner applies the same panic policy to fixture and resource cleanup.
 
 ```go
 package example_test
@@ -93,6 +94,8 @@ func afterStep(c *axiom.Config, _ string)  { fmt.Println("→ after step") }
 // Runner definition
 // -----------------------------------------------------------------------------
 
+var continueOnPanic = axiom.WithCleanupPanic(axiom.CleanupPanicContinue)
+
 var runner = axiom.NewRunner(
 
 	// Global metadata applied to all tests
@@ -134,6 +137,9 @@ var runner = axiom.NewRunner(
 
 	// Fixture definitions shared across tests; values are per attempt
 	axiom.WithRunnerFixture("db", DBFixture),
+
+	axiom.WithRunnerFixturePolicy(axiom.WithFixtureCleanup(continueOnPanic)),
+	axiom.WithRunnerResourcePolicy(axiom.WithResourceCleanup(continueOnPanic)),
 
 	// Global runtime behavior
 	axiom.WithRunnerRuntime(
