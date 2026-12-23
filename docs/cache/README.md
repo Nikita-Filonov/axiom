@@ -143,5 +143,5 @@ replaced, deleted, or the cache itself becomes unreachable.
 
 Cache synchronizes its entries, not the contents of returned values. Shared mutable values need their own
 synchronization. If a cached value needs cleanup, the component that owns the cache must also own that cleanup.
-When a Cache is stored in a Resource, a warm join intentionally shares its pointer and copies its cleanup callback.
-Each runner executes its own cleanup stack; see [resource join semantics](../resource#join-semantics).
+If a resource holds a `*Cache`, the [join mode](../policies#resource-joins) determines whether a joined runner
+shares that pointer and who runs the resource's cleanup.
