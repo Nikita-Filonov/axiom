@@ -47,9 +47,7 @@ func (f ParamFixture[P, T]) Get(cfg *Config) T {
 }
 
 func (f ParamFixture[P, T]) typed(params P) TypedFixture[T] {
-	return func(cfg *Config) (T, func(), error) {
-		return f.build(cfg, params)
-	}
+	return func(cfg *Config) (T, func(), error) { return f.build(cfg, params) }
 }
 
 func (f ParamFixture[P, T]) validate() {

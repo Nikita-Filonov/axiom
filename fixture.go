@@ -106,58 +106,16 @@ func (f *Fixtures) teardown(cfg *Config) {
 // in cfg. A missing fixture, construction error, or type mismatch fails the
 // current subtest. It panics if cfg is nil.
 func GetFixture[T any](cfg *Config, name string) T {
-	var zero T
-
 	if cfg == nil {
 		panic("fixture: nil config")
 	}
 
 	cfg.Fixtures.Normalize()
-
-	if cached, ok := cfg.Fixtures.cache[name]; ok {
-		out, ok := cached.(T)
-		if !ok {
-			cfg.Event(NewEvent(EventTypeFixtureSetupFailed, WithEventName(name), WithEventMessage("unexpected type")))
-			cfg.SubT.Fatalf("fixture %q has unexpected type", name)
-			return zero
-		}
-		return out
+	if value, ok := cfg.Fixtures.cache[name]; ok {
+		return fixtureValue[T](cfg, name, value)
 	}
 
-	fx, ok := cfg.Fixtures.Registry[name]
-	if !ok {
-		cfg.Event(NewEvent(EventTypeFixtureSetupFailed, WithEventName(name), WithEventMessage("not found")))
-		cfg.SubT.Fatalf("fixture %q not found", name)
-		return zero
-	}
-	if fx == nil {
-		cfg.Event(NewEvent(EventTypeFixtureSetupFailed, WithEventName(name), WithEventMessage("nil fixture")))
-		cfg.SubT.Fatalf("fixture %q is nil", name)
-		return zero
-	}
-
-	cfg.Event(NewEvent(EventTypeFixtureSetupStart, WithEventName(name)))
-	val, cleanup, err := fx(cfg)
-	if err != nil {
-		cfg.Event(NewEvent(EventTypeFixtureSetupFailed, WithEventName(name), WithEventMessage(err.Error())))
-		cfg.SubT.Fatalf("fixture %q failed: %v", name, err)
-		return zero
-	}
-
-	if cleanup != nil {
-		cfg.Fixtures.cleanups = append(cfg.Fixtures.cleanups, newFixtureCleanup(name, cleanup))
-	}
-
-	out, ok := val.(T)
-	if !ok {
-		cfg.Event(NewEvent(EventTypeFixtureSetupFailed, WithEventName(name), WithEventMessage("unexpected type")))
-		cfg.SubT.Fatalf("fixture %q has unexpected type", name)
-		return zero
-	}
-	cfg.Fixtures.cache[name] = val
-	cfg.Event(NewEvent(EventTypeFixtureSetupFinish, WithEventName(name)))
-
-	return out
+	return setupFixture[T](cfg, name)
 }
 
 // UseFixtures returns a callback that initializes named fixtures for an attempt.
@@ -174,7 +132,13 @@ func newFixtureCleanup(name string, fn func()) cleanup[*Config] {
 		c.Event(NewEvent(EventTypeFixtureCleanupStart, WithEventName(name)))
 		defer func() {
 			if v := recover(); v != nil {
-				c.Event(NewEvent(EventTypeFixtureCleanupPanic, WithEventName(name), WithEventMessage(v)))
+				c.Event(
+					NewEvent(
+						EventTypeFixtureCleanupPanic,
+						WithEventName(name),
+						WithEventMessage(v),
+					),
+				)
 				panic(v)
 			}
 

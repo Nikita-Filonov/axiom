@@ -48,9 +48,7 @@ func TestWithFixturesMap(t *testing.T) {
 		"b": func(cfg *axiom.Config) (any, func(), error) { return "B", nil, nil },
 	}
 
-	f := axiom.NewFixtures(
-		axiom.WithFixturesMap(m),
-	)
+	f := axiom.NewFixtures(axiom.WithFixturesMap(m))
 
 	assert.Equal(t, 2, len(f.Registry))
 }
@@ -426,9 +424,11 @@ func TestFixturesTeardownPreservesPanicValue(t *testing.T) {
 	original := &struct{ phase string }{phase: "cleanup"}
 	cfg := &axiom.Config{
 		SubT: t,
-		Fixtures: axiom.NewFixtures(axiom.WithFixture("report", func(*axiom.Config) (any, func(), error) {
-			return "report", func() { panic(original) }, nil
-		})),
+		Fixtures: axiom.NewFixtures(
+			axiom.WithFixture("report", func(*axiom.Config) (any, func(), error) {
+				return "report", func() { panic(original) }, nil
+			}),
+		),
 	}
 	axiom.GetFixture[string](cfg, "report")
 
