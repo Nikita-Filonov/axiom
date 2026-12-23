@@ -37,7 +37,7 @@ Fixtures have a per-attempt lifecycle:
 - fixture cleanups run automatically after the test body and `AfterTest` hooks finish
 - cleanup remains inside the active runtime test wraps, so it may emit runtime steps, logs, assertions, and artefacts
 
-When fixtures depend on other fixtures, cleanup runs in reverse setup order:
+By default, fixtures clean up in reverse setup order (LIFO). This keeps dependencies alive until their users finish.
 
 ```text
 db setup
@@ -48,9 +48,9 @@ user cleanup
 db cleanup
 ```
 
-Fixture cleanups are stored separately from user `AfterTest` hooks. User `AfterTest` hooks run first, then Axiom drains
-fixture cleanups. That means `AfterTest` hooks can still observe live fixtures, while cleanup is still guaranteed if an
-`AfterTest` hook panics.
+`AfterTest` hooks can still use live fixtures. Axiom starts cleanup even if an `AfterTest` hook panics.
+Use `WithRunnerFixturePolicy` to set the [cleanup policy](../policies#fixture-overrides) for all attempts.
+`WithCaseFixturePolicy` overrides individual settings for one case.
 
 The complete attempt boundary is:
 
@@ -59,7 +59,7 @@ TestWrap enter
   BeforeTest
   test action
   AfterTest
-  fixture cleanup (LIFO)
+  fixture cleanup (LIFO by default)
 TestWrap exit
 ```
 
@@ -275,8 +275,7 @@ func (d FixtureDef[T]) Name() string
 func (d FixtureDef[T]) Get(cfg *Config) T
 ```
 
-- `Get` resolves the fixture for the current test, constructing and caching it on first use. It is a typed shortcut for
-  `GetFixture[T]`, so it inherits the full lifecycle above: lazy setup, per-attempt caching, and LIFO cleanup.
+- `Get` is a typed shortcut for `GetFixture[T]`. Both use the same per-attempt cache and cleanup policy.
 - A zero-value key panics with `fixture: key must be created with NewFixtureKey`; an empty name panics with
   `fixture: key name must not be empty`.
 
@@ -413,9 +412,7 @@ case selects one variant with `For(params)`; every variant shares the same key, 
 `Get`. This removes the "carry the variant in `Params`, then `switch` in the body" pattern: the param→constructor binding
 lives at declaration and the selection is declarative in the case.
 
-Like [typed keys](#typed-keys), a param fixture is purely additive — a variant is registered through the ordinary
-case/runner fixture registries, so the lifecycle (lazy setup, per-attempt caching, LIFO cleanup, retry isolation) is
-unchanged.
+Each variant follows the same [lifecycle](#lifecycle-guarantees) and cleanup policy as an ordinary fixture.
 
 ```go
 type ParamFixture[P, T any]
