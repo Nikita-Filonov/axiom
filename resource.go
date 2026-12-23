@@ -1,7 +1,10 @@
 package axiom
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 )
 
@@ -13,12 +16,13 @@ type Resource func(r *Runner) (any, func(), error)
 // Resources stores definitions and values shared by a Runner. Concurrent
 // [GetResource] calls for the same name coordinate a single construction.
 type Resources struct {
+	Policy   ResourcePolicy
 	Registry map[string]Resource
 
 	mu       *sync.Mutex
 	onces    map[string]*resourceOnce
 	cache    map[string]any
-	cleanups []func(*Runner)
+	cleanups []cleanup[*Runner]
 }
 
 type resourceOnce struct {
@@ -63,63 +67,48 @@ func WithResourcesMap(resources map[string]Resource) ResourcesOption {
 }
 
 // Copy returns Resources with independent maps and cleanup list. Cached values
-// and cleanup functions remain shared.
+// and cleanup functions remain shared. The join policy applies only to [Resources.Join].
 func (r *Resources) Copy() Resources {
-	result := Resources{mu: &sync.Mutex{}}
-
-	if r.Registry != nil {
-		result.Registry = make(map[string]Resource, len(r.Registry))
-		for k, v := range r.Registry {
-			result.Registry[k] = v
-		}
+	return Resources{
+		Policy:   r.Policy,
+		Registry: maps.Clone(r.Registry),
+		mu:       &sync.Mutex{},
+		onces:    make(map[string]*resourceOnce),
+		cache:    maps.Clone(r.cache),
+		cleanups: slices.Clone(r.cleanups),
 	}
-	if r.cache != nil {
-		result.cache = make(map[string]any, len(r.cache))
-		for k, v := range r.cache {
-			result.cache[k] = v
-		}
-	}
-	if r.cleanups != nil {
-		result.cleanups = append([]func(*Runner){}, r.cleanups...)
-	}
-
-	return result
 }
 
-// Join merges definitions, cached values, and cleanup callbacks from other
-// into a new Resources value. This intentionally preserves already constructed
-// values by pointer. Each Runner retains its own cleanup stack, so a callback
-// copied into a joined Runner runs during that Runner's teardown as well.
+// Join merges definitions and policies, with explicit settings in other taking
+// precedence. The resulting [JoinMode] applies to both inputs. By default
+// cached values are shared and each Runner executes its own copy of the cleanups.
+// Join only while both registries are idle.
 func (r *Resources) Join(other Resources) Resources {
-	result := r.Copy()
+	result := Resources{Policy: r.Policy.Merge(other.Policy)}
+	result.Normalize()
 
-	if len(other.Registry) > 0 {
-		if result.Registry == nil {
-			result.Registry = make(map[string]Resource, len(other.Registry))
-		}
-		for k, v := range other.Registry {
-			result.Registry[k] = v
-		}
+	maps.Copy(result.Registry, r.Registry)
+	maps.Copy(result.Registry, other.Registry)
+
+	mode := cmp.Or(result.Policy.Join.Mode, JoinModeInherit)
+	if mode == JoinModeFresh {
+		return result
 	}
 
-	if len(other.cache) > 0 {
-		if result.cache == nil {
-			result.cache = make(map[string]any, len(other.cache))
-		}
-		for k, v := range other.cache {
-			result.cache[k] = v
-		}
-	}
+	maps.Copy(result.cache, r.cache)
+	maps.Copy(result.cache, other.cache)
 
-	if len(other.cleanups) > 0 {
-		result.cleanups = append(result.cleanups, other.cleanups...)
+	if mode == JoinModeInherit {
+		result.cleanups = slices.Concat(r.cleanups, other.cleanups)
 	}
 
 	return result
 }
 
-// Normalize initializes internal synchronization and missing maps.
+// Normalize validates lifecycle settings and initializes synchronization and maps.
 func (r *Resources) Normalize() {
+	r.Policy.validate()
+
 	if r.mu == nil {
 		r.mu = &sync.Mutex{}
 	}
@@ -134,12 +123,15 @@ func (r *Resources) Normalize() {
 	}
 }
 
-// teardown runs registered resource cleanups in reverse order.
 func (r *Resources) teardown(runner *Runner) {
-	for i := len(r.cleanups) - 1; i >= 0; i-- {
-		r.cleanups[i](runner)
+	defer func() { r.cleanups = nil }()
+
+	cleanups := cleanupRunner[*Runner]{
+		policy:    r.Policy.Cleanup,
+		callbacks: r.cleanups,
 	}
-	r.cleanups = nil
+
+	cleanups.run(runner)
 }
 
 // GetResource returns the named resource, constructing it once per runner on
@@ -189,7 +181,7 @@ func GetResource[T any](runner *Runner, name string) (T, error) {
 		runner.Resources.mu.Lock()
 		runner.Resources.cache[name] = val
 		if cleanup != nil {
-			runner.Resources.cleanups = append(runner.Resources.cleanups, resourceCleanupHook(name, cleanup))
+			runner.Resources.cleanups = append(runner.Resources.cleanups, newResourceCleanup(name, cleanup))
 		}
 		runner.Resources.mu.Unlock()
 
@@ -225,8 +217,8 @@ func UseResources(names ...string) func(r *Runner) {
 	}
 }
 
-func resourceCleanupHook(name string, cleanup func()) func(*Runner) {
-	return func(r *Runner) {
+func newResourceCleanup(name string, fn func()) cleanup[*Runner] {
+	run := func(r *Runner) {
 		r.Runtime.event(NewEvent(EventTypeResourceCleanupStart, WithEventName(name)))
 		defer func() {
 			if v := recover(); v != nil {
@@ -237,6 +229,8 @@ func resourceCleanupHook(name string, cleanup func()) func(*Runner) {
 			r.Runtime.event(NewEvent(EventTypeResourceCleanupFinish, WithEventName(name)))
 		}()
 
-		cleanup()
+		fn()
 	}
+
+	return cleanup[*Runner]{name: name, run: run}
 }

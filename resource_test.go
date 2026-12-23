@@ -2,6 +2,7 @@ package axiom_test
 
 import (
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -517,15 +518,16 @@ func TestResourcesCopy_DeepCopyRegistryAndCache(t *testing.T) {
 func TestResourcesCopy_DeepCopiesCleanups(t *testing.T) {
 	var calls []string
 	var r axiom.Resources
-	r.SetCleanups(func(*axiom.Runner) { calls = append(calls, "original") })
+	r.AddCleanup(func(*axiom.Runner) { calls = append(calls, "first") })
+	r.AddCleanup(func(*axiom.Runner) { calls = append(calls, "second") })
 
 	cp := r.Copy()
-	cp.Cleanups()[0] = func(*axiom.Runner) { calls = append(calls, "copy") }
+	slices.Reverse(cp.Cleanups())
 
-	r.Cleanups()[0](nil)
-	cp.Cleanups()[0](nil)
+	r.Teardown(nil)
+	cp.Teardown(nil)
 
-	assert.Equal(t, []string{"original", "copy"}, calls)
+	assert.Equal(t, []string{"second", "first", "first", "second"}, calls)
 }
 
 func TestResourcesJoin_MergesRegistryAndCache(t *testing.T) {
@@ -589,7 +591,7 @@ func TestResourcesJoin_InitializesEmptyReceiverAndMergesCleanups(t *testing.T) {
 		},
 	}
 	other.SetCache(map[string]any{"token": "token"})
-	other.SetCleanups(func(*axiom.Runner) { cleanupCalls++ })
+	other.AddCleanup(func(*axiom.Runner) { cleanupCalls++ })
 
 	joined := base.Join(other)
 
@@ -598,7 +600,7 @@ func TestResourcesJoin_InitializesEmptyReceiverAndMergesCleanups(t *testing.T) {
 	assert.NotNil(t, joined.Cache())
 	assert.Equal(t, "token", joined.Cache()["token"])
 	assert.Len(t, joined.Cleanups(), 1)
-	joined.Cleanups()[0](nil)
+	joined.Teardown(nil)
 	assert.Equal(t, 1, cleanupCalls)
 }
 
