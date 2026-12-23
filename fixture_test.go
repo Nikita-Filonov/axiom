@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,25 +77,37 @@ func TestFixturesJoin(t *testing.T) {
 	assert.Empty(t, result.Cache())
 }
 
-func TestFixturesJoin_ResetsCacheFromBothSides(t *testing.T) {
+func TestFixturesJoin_StartsWithFreshAttemptState(t *testing.T) {
+	var cleaned []string
+
 	f1 := axiom.Fixtures{
 		Registry: map[string]axiom.Fixture{
 			"a": func(cfg *axiom.Config) (any, func(), error) { return "A", nil, nil },
 		},
 	}
 	f1.SetCache(map[string]any{"a": "cached-A"})
+	f1.AddCleanup(func(*axiom.Config) { cleaned = append(cleaned, "a") })
+
 	f2 := axiom.Fixtures{
 		Registry: map[string]axiom.Fixture{
 			"b": func(cfg *axiom.Config) (any, func(), error) { return "B", nil, nil },
 		},
 	}
 	f2.SetCache(map[string]any{"b": "cached-B"})
+	f2.AddCleanup(func(*axiom.Config) { cleaned = append(cleaned, "b") })
 
 	result := f1.Join(f2)
 
 	assert.Contains(t, result.Registry, "a")
 	assert.Contains(t, result.Registry, "b")
 	assert.Empty(t, result.Cache())
+
+	result.Teardown(nil)
+	assert.Empty(t, cleaned)
+
+	f1.Teardown(nil)
+	f2.Teardown(nil)
+	assert.Equal(t, []string{"a", "b"}, cleaned)
 }
 
 func TestFixturesJoin_DoesNotMutateOriginalFixtures(t *testing.T) {
@@ -611,15 +624,16 @@ func TestFixturesCopy_DeepCopyMaps(t *testing.T) {
 func TestFixturesCopy_DeepCopiesCleanups(t *testing.T) {
 	var calls []string
 	var f axiom.Fixtures
-	f.SetCleanups(func(*axiom.Config) { calls = append(calls, "original") })
+	f.AddCleanup(func(*axiom.Config) { calls = append(calls, "first") })
+	f.AddCleanup(func(*axiom.Config) { calls = append(calls, "second") })
 
 	cp := f.Copy()
-	cp.Cleanups()[0] = func(*axiom.Config) { calls = append(calls, "copy") }
+	slices.Reverse(cp.Cleanups())
 
-	f.Cleanups()[0](nil)
-	cp.Cleanups()[0](nil)
+	f.Teardown(nil)
+	cp.Teardown(nil)
 
-	assert.Equal(t, []string{"original", "copy"}, calls)
+	assert.Equal(t, []string{"second", "first", "first", "second"}, calls)
 }
 
 func TestFixtureLifecycle_DrainsFixtureCleanups_AfterAfterTestHooks(t *testing.T) {
@@ -895,9 +909,7 @@ func TestFixtureLifecycle_PanicsPreserveUnwindingAndEvents(t *testing.T) {
 			}
 			order = append(order, "after-test", "fixture-cleanup", "runtime-after")
 			assert.Equal(t, order, snapshot.Order)
-			if !strings.Contains(mode, "cleanup") {
-				assert.Zero(t, snapshot.Cleanups, "a body or AfterTest panic must not prevent cleanup")
-			}
+			assert.Zero(t, snapshot.Cleanups, "teardown must drain the registry even when cleanup panics")
 			require.Len(t, snapshot.Results, 1)
 			assert.Equal(t, axiom.AttemptFailed, snapshot.Results[0].Outcome.Status)
 

@@ -1,5 +1,10 @@
 package axiom
 
+import (
+	"maps"
+	"slices"
+)
+
 // Fixture constructs a value on first access through [GetFixture] for one test
 // attempt. A successful construction may return a cleanup function; Axiom runs
 // it after AfterTest hooks, even when later test work fails. A construction
@@ -9,10 +14,11 @@ type Fixture func(cfg *Config) (any, func(), error)
 // Fixtures stores definitions and attempt scoped values. Runner and Case
 // definitions are merged into a fresh registry and cache for each attempt.
 type Fixtures struct {
+	Policy   FixturePolicy
 	Registry map[string]Fixture
 
 	cache    map[string]any
-	cleanups []func(*Config)
+	cleanups []cleanup[*Config]
 }
 
 // FixturesOption configures a Fixtures registry.
@@ -53,45 +59,30 @@ func WithFixturesMap(fixtures map[string]Fixture) FixturesOption {
 
 // Copy returns Fixtures with independent maps and cleanup list.
 func (f *Fixtures) Copy() Fixtures {
-	result := Fixtures{}
-
-	if f.Registry != nil {
-		result.Registry = make(map[string]Fixture, len(f.Registry))
-		for k, v := range f.Registry {
-			result.Registry[k] = v
-		}
+	return Fixtures{
+		Policy:   f.Policy,
+		Registry: maps.Clone(f.Registry),
+		cache:    maps.Clone(f.cache),
+		cleanups: slices.Clone(f.cleanups),
 	}
-	if f.cache != nil {
-		result.cache = make(map[string]any, len(f.cache))
-		for k, v := range f.cache {
-			result.cache[k] = v
-		}
-	}
-	if f.cleanups != nil {
-		result.cleanups = append([]func(*Config){}, f.cleanups...)
-	}
-	return result
 }
 
-// Join merges definitions from other into a new registry with an empty
-// attempt cache and cleanup list.
+// Join merges definitions and fixture policies into a new registry with an
+// empty attempt cache and cleanup list.
 func (f *Fixtures) Join(other Fixtures) Fixtures {
-	result := f.Copy()
+	result := Fixtures{Policy: f.Policy.Merge(other.Policy)}
+	result.Normalize()
 
-	if result.Registry == nil {
-		result.Registry = map[string]Fixture{}
-	}
-	for k, v := range other.Registry {
-		result.Registry[k] = v
-	}
-	result.cache = map[string]any{}
-	result.cleanups = nil
+	maps.Copy(result.Registry, f.Registry)
+	maps.Copy(result.Registry, other.Registry)
 
 	return result
 }
 
-// Normalize initializes missing registry and cache maps.
+// Normalize validates the fixture policy and initializes missing maps.
 func (f *Fixtures) Normalize() {
+	f.Policy.validate()
+
 	if f.Registry == nil {
 		f.Registry = map[string]Fixture{}
 	}
@@ -100,12 +91,15 @@ func (f *Fixtures) Normalize() {
 	}
 }
 
-// teardown runs registered cleanups in reverse order.
 func (f *Fixtures) teardown(cfg *Config) {
-	for i := len(f.cleanups) - 1; i >= 0; i-- {
-		f.cleanups[i](cfg)
+	defer func() { f.cleanups = nil }()
+
+	cleanups := cleanupRunner[*Config]{
+		policy:    f.Policy.Cleanup,
+		callbacks: f.cleanups,
 	}
-	f.cleanups = nil
+
+	cleanups.run(cfg)
 }
 
 // GetFixture returns the named value, constructing and caching it on first use
@@ -151,7 +145,7 @@ func GetFixture[T any](cfg *Config, name string) T {
 	}
 
 	if cleanup != nil {
-		cfg.Fixtures.cleanups = append(cfg.Fixtures.cleanups, fixtureCleanupHook(name, cleanup))
+		cfg.Fixtures.cleanups = append(cfg.Fixtures.cleanups, newFixtureCleanup(name, cleanup))
 	}
 
 	out, ok := val.(T)
@@ -175,8 +169,8 @@ func UseFixtures(names ...string) func(cfg *Config) {
 	}
 }
 
-func fixtureCleanupHook(name string, cleanup func()) func(*Config) {
-	return func(c *Config) {
+func newFixtureCleanup(name string, fn func()) cleanup[*Config] {
+	run := func(c *Config) {
 		c.Event(NewEvent(EventTypeFixtureCleanupStart, WithEventName(name)))
 		defer func() {
 			if v := recover(); v != nil {
@@ -187,6 +181,8 @@ func fixtureCleanupHook(name string, cleanup func()) func(*Config) {
 			c.Event(NewEvent(EventTypeFixtureCleanupFinish, WithEventName(name)))
 		}()
 
-		cleanup()
+		fn()
 	}
+
+	return cleanup[*Config]{name: name, run: run}
 }
