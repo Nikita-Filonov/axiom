@@ -86,7 +86,7 @@ case.start event
     BeforeTest hooks
     test action
     AfterTest hooks
-    fixture cleanups (LIFO)
+    fixture cleanups (LIFO by default)
   TestWrap exit
 case.finish event
 ```
