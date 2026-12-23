@@ -42,9 +42,11 @@ func (f *Fixtures) Cache() map[string]any { return f.cache }
 
 func (f *Fixtures) SetCache(cache map[string]any) { f.cache = cache }
 
-func (f *Fixtures) Cleanups() []func(*Config) { return f.cleanups }
+func (f *Fixtures) Cleanups() []cleanup[*Config] { return f.cleanups }
 
-func (f *Fixtures) SetCleanups(cleanups ...func(*Config)) { f.cleanups = cleanups }
+func (f *Fixtures) AddCleanup(run func(*Config)) {
+	f.cleanups = append(f.cleanups, cleanup[*Config]{run: run})
+}
 
 // Resources state.
 
@@ -54,9 +56,11 @@ func (r *Resources) Cache() map[string]any { return r.cache }
 
 func (r *Resources) SetCache(cache map[string]any) { r.cache = cache }
 
-func (r *Resources) Cleanups() []func(*Runner) { return r.cleanups }
+func (r *Resources) Cleanups() []cleanup[*Runner] { return r.cleanups }
 
-func (r *Resources) SetCleanups(cleanups ...func(*Runner)) { r.cleanups = cleanups }
+func (r *Resources) AddCleanup(run func(*Runner)) {
+	r.cleanups = append(r.cleanups, cleanup[*Runner]{run: run})
+}
 
 // Runtime dispatch.
 
