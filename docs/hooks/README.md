@@ -247,7 +247,7 @@ Case 1:
       → before step finish
       → after step finish
     → after test
-    → fixture cleanup (LIFO)
+    → fixture cleanup (LIFO by default)
   → test wraps exit
 
 Case 2:
