@@ -81,7 +81,13 @@ func (c *Config) Step(name string, fn func(), options ...OperationOption) {
 	c.Event(NewEvent(EventTypeStepStart, WithEventName(name)))
 	defer func() {
 		if r := recover(); r != nil {
-			c.Event(NewEvent(EventTypeStepPanic, WithEventName(name), WithEventMessage(r)))
+			c.Event(
+				NewEvent(
+					EventTypeStepPanic,
+					WithEventName(name),
+					WithEventMessage(r),
+				),
+			)
 			if c.SubT != nil {
 				c.SubT.Helper()
 				c.SubT.Errorf("panic in step %q: %v", name, r)
@@ -107,7 +113,13 @@ func (c *Config) Setup(name string, fn func(), options ...OperationOption) {
 	c.Event(NewEvent(EventTypeSetupStart, WithEventName(name)))
 	defer func() {
 		if r := recover(); r != nil {
-			c.Event(NewEvent(EventTypeSetupPanic, WithEventName(name), WithEventMessage(r)))
+			c.Event(
+				NewEvent(
+					EventTypeSetupPanic,
+					WithEventName(name),
+					WithEventMessage(r),
+				),
+			)
 			if c.SubT != nil {
 				c.SubT.Helper()
 				c.SubT.Errorf("panic in setup %q: %v", name, r)
@@ -128,7 +140,13 @@ func (c *Config) Teardown(name string, fn func(), options ...OperationOption) {
 	c.Event(NewEvent(EventTypeTeardownStart, WithEventName(name)))
 	defer func() {
 		if r := recover(); r != nil {
-			c.Event(NewEvent(EventTypeTeardownPanic, WithEventName(name), WithEventMessage(r)))
+			c.Event(
+				NewEvent(
+					EventTypeTeardownPanic,
+					WithEventName(name),
+					WithEventMessage(r),
+				),
+			)
 			if c.SubT != nil {
 				c.SubT.Helper()
 				c.SubT.Errorf("panic in teardown %q: %v", name, r)
