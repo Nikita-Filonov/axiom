@@ -16,7 +16,6 @@
 - [Resources vs Fixtures](#resources-vs-fixtures)
 - [When to use a Resource](#when-to-use-a-resource)
 - [When not to use a Resource](#when-not-to-use-a-resource)
-- [Summary](#summary)
 
 ---
 
@@ -50,7 +49,7 @@ A `Resource` has the following guarantees:
 - **Runner-level caching** — the cached resource is reused across:
     - multiple test cases
     - retries of the same test case
-- **Deterministic teardown** — cleanup is executed once during a single runner lifecycle
+- **Runner-scoped cleanup** — the runner invokes registered cleanups after `AfterAll`
 - **Safe concurrency** — concurrent access is coordinated so the constructor, cache write, and cleanup registration
   happen once
 
@@ -73,10 +72,10 @@ Runner finishes
    ↓
 User AfterAll hooks run
    ↓
-Resource cleanup is executed once
+Resource cleanup begins
 ```
 
-When resources depend on other resources, cleanup runs in reverse setup order:
+By default, resources clean up in reverse setup order (LIFO).
 
 ```text
 db setup
@@ -87,9 +86,9 @@ client cleanup
 db cleanup
 ```
 
-Resource cleanups are stored on a dedicated stack separate from user `AfterAll` hooks. User `AfterAll` hooks run first
-and can still observe live resources; Axiom then drains the resource cleanup stack in LIFO order. This is the same
-pattern fixtures use at the test scope, but at the runner scope.
+`AfterAll` hooks can still use live resources. Axiom starts cleanup even if an `AfterAll` hook panics.
+Use `WithRunnerResourcePolicy` and `WithResourceCleanup` to set the
+[cleanup order, priority, and panic handling](../policies#cleanup-order-and-priority).
 
 If a resource constructor returns an error, its cleanup is not registered and the value is not cached. The error is
 cached for the lifetime of the runner — see [Concurrency model](#concurrency-model).
@@ -103,7 +102,7 @@ type Resource func (r *Runner) (value any, cleanup func (), err error)
 ```
 
 - `value` — the resource instance
-- `cleanup` — optional teardown logic, executed once during runner teardown, after user `AfterAll` hooks
+- `cleanup` — optional callback registered for teardown after `AfterAll`
 - `err` — resource initialization error
 
 Resources are accessed via:
@@ -117,24 +116,17 @@ axiom.MustResource[T](runner, name)
 
 ## Join semantics
 
-`Resources.Join(other)` merges both resource definition and resource state:
+Call `base.Join(other)` while both runners are idle. The new runner has its own lifecycle.
+`Resources.Join` merges policies field by field. Explicit settings from `other` take precedence.
+The resulting [join mode](../policies#resource-joins) applies to both inputs.
 
-- `Registry` is merged by key
-- resource values already built by `GetResource` are merged by key
-- cleanup callbacks are copied
-- if the same key exists in both, values from `other` override base values
+- Definitions merge by name. In modes that reuse cached values, the caches merge separately. In each merge,
+  `other` wins when both inputs have the same name.
+- `JoinModeInherit` copies all registered cleanups, including both callbacks when two resources share a name.
+  The joined runner applies its own cleanup policy to the combined list.
+- Constructor errors stay with the original runner. The joined runner can retry construction.
 
-This intentionally lets a joined runner reuse resources initialized before the join. It has its own
-`BeforeAll`/`AfterAll` lifecycle, while inherited cache values still point to the original instances.
-
-### Practical implications
-
-- A warm join copies both the resource pointer and registered cleanup callback. Each runner executes its own cleanup
-  stack at teardown. If both runners finish, the same callback may run once in each lifecycle.
-- The source and joined runners refer to the same resource value. Each runner's teardown follows its own lifecycle,
-  so callers can choose cleanup behavior that matches the intended sharing pattern.
-- A failed constructor's cached error is not copied into a new runner because failed values have no cache entry. The
-  joined runner can attempt construction again.
+`Runner.Copy()` always copies the cache and cleanup list, regardless of the join mode. Cached values remain shared.
 
 ---
 
@@ -147,21 +139,13 @@ Under concurrent access:
 - the resource constructor is executed **at most once** for a cache miss
 - all successful callers observe the **same cached instance**
 - if initialization fails, all callers observe the **same cached error**
-- cleanup is registered **only once** for a resource constructed within that runner
-- cleanup is executed **only once** during that runner's teardown
-
-The cleanup contract is:
-
-> **Within one runner lifecycle, a constructed resource registers one cleanup that runs at teardown.**
+- a successful constructor's cleanup callback is registered **only once** within that runner
 
 Resource values themselves must still be safe for the way tests use them. If parallel tests share a resource and mutate
 it, the resource must provide its own synchronization.
 
 Initialization errors are cached for the runner lifetime. A failed resource constructor is not retried automatically by
 subsequent `GetResource` calls.
-
-Resource cleanup runs after user `AfterAll` hooks, so `AfterAll` hooks can still observe live resources. Cleanup is
-still guaranteed if an `AfterAll` hook panics.
 
 ---
 
@@ -397,14 +381,3 @@ Do **not** use a resource when:
 * retries must start from a clean state
 
 In these cases, use a `Fixture`.
-
----
-
-## Summary
-
-`Resource` is a deliberate, low-level primitive with a strict and simple contract:
-
-> **One runner → one active resource → one cleanup.**
-
-It trades aggressive cleanup for determinism, safety, and a clear lifecycle boundary — making it suitable for
-infrastructure-level dependencies in large test suites.
