@@ -126,6 +126,14 @@ func WithRunnerParallel(options ...ParallelOption) RunnerOption {
 	}
 }
 
+// WithRunnerFixturePolicy sets the default fixture policy for Cases.
+func WithRunnerFixturePolicy(options ...FixturePolicyOption) RunnerOption {
+	return func(r *Runner) {
+		p := NewFixturePolicy(options...)
+		r.Fixtures.Policy = r.Fixtures.Policy.Merge(p)
+	}
+}
+
 // WithRunnerFixture registers a named fixture definition available to Cases.
 // Each attempt still constructs and cleans up its own value.
 func WithRunnerFixture(name string, fx Fixture) RunnerOption {
@@ -156,6 +164,14 @@ func WithRunnerFixtures(defs ...RunnerFixtureRegistrar) RunnerOption {
 		for _, def := range defs {
 			def.registerRunnerFixture(r)
 		}
+	}
+}
+
+// WithRunnerResourcePolicy configures resource joins and cleanup for this Runner.
+func WithRunnerResourcePolicy(options ...ResourcePolicyOption) RunnerOption {
+	return func(r *Runner) {
+		p := NewResourcePolicy(options...)
+		r.Resources.Policy = r.Resources.Policy.Merge(p)
 	}
 }
 
@@ -221,10 +237,9 @@ func (r *Runner) Copy() *Runner {
 // Join returns a new Runner with other merged over r and fresh lifecycle guards.
 // Explicit policy fields in other override r; hooks, plugins, and runtime
 // handlers append in that order. Fixture definitions are merged with fresh
-// attempt caches. Resource definitions, cached values, and cleanup callbacks
-// are copied from both inputs, including resources initialized before Join.
-// The returned Runner has its own finish lifecycle, so a copied cleanup runs
-// when it finishes even if a source Runner also runs that cleanup.
+// attempt caches. Resource definitions always merge. [JoinMode]
+// determines whether the new Runner inherits, borrows, or rebuilds values.
+// By default both the source and joined Runner run copied cleanups.
 // Parent and Overlay snapshot r and other respectively, preserving both
 // inputs as they were when Join was called.
 func (r *Runner) Join(other *Runner) *Runner {
@@ -317,7 +332,7 @@ func (r *Runner) applyStart() {
 }
 
 // applyFinish invokes AfterAll hooks and then resource cleanups at most once
-// for this runner. Resource cleanups run in reverse construction order.
+// for this runner. Resource cleanups follow the Runner's resource cleanup policy.
 func (r *Runner) applyFinish() {
 	r.afterOnce.Do(func() {
 		r.Runtime.event(NewEvent(EventTypeRunnerAfterAllStart))
