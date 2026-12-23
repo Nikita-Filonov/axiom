@@ -226,6 +226,62 @@ Plugin releases using these wrappers must depend on a core release with the Oper
 
 ## Independently versioned plugins
 
+### testallure v0.48.0 — 2026-12-23
+
+- Updated the minimum Axiom core dependency to `v1.25.0`.
+
+### testassert v0.37.0 — 2026-12-23
+
+- Updated the minimum Axiom core dependency to `v1.25.0`.
+
+### testenv v0.10.0 — 2026-12-23
+
+- Updated the minimum Axiom core dependency to `v1.25.0`.
+
+### testexplain v0.25.0 — 2026-12-23
+
+- Updated the minimum Axiom core dependency to `v1.25.0`.
+
+### testflags v0.12.0 — 2026-12-23
+
+- Updated the minimum Axiom core dependency to `v1.25.0`.
+
+### testjunit v0.9.0 — 2026-12-23
+
+- Updated the minimum Axiom core dependency to `v1.25.0`.
+
+### testleaks v0.8.0 — 2026-12-23
+
+- Updated the minimum Axiom core dependency to `v1.25.0`.
+
+### testlogger v0.39.0 — 2026-12-23
+
+- Updated the minimum Axiom core dependency to `v1.25.0`.
+
+### testotel v0.9.0 — 2026-12-23
+
+- Updated the minimum Axiom core dependency to `v1.25.0`.
+
+### testquarantine v0.19.0 — 2026-12-23
+
+- Updated the minimum Axiom core dependency to `v1.25.0`.
+
+### teststats v0.42.0 — 2026-12-23
+
+- Updated the minimum Axiom core dependency to `v1.25.0`.
+
+### testtags v0.40.0 — 2026-12-23
+
+- Updated the minimum Axiom core dependency to `v1.25.0`.
+
+### testtimeout v0.20.0 — 2026-12-23
+
+- Updated the minimum Axiom core dependency to `v1.25.0`.
+
+### testtracing v0.25.0 — 2026-12-23
+
+- Updated the minimum Axiom core dependency to `v1.25.0`.
+
 ### testallure v0.47.0 — 2026-12-14
 
 - Updated the minimum Axiom core dependency to `v1.24.0`.
@@ -538,24 +594,24 @@ Plugin releases using these wrappers must depend on a core release with the Oper
 ### Plugin release index
 
 The table shows the first plugin version since 2026-03-26 and the latest version
-documented here as of 2026-12-14. Plugin versions are independent of the core version.
+documented here as of 2026-12-23. Plugin versions are independent of the core version.
 
 | Plugin           | First version in period | Latest version     |
 |------------------|-------------------------|--------------------|
-| `testallure`     | `v0.13.0`               | `v0.47.0`          |
-| `testassert`     | `v0.10.0`               | `v0.36.0`          |
-| `testenv`        | `v0.1.0`                | `v0.9.0`           |
-| `testexplain`    | `v0.1.0`                | `v0.24.0`          |
-| `testflags`      | `v0.1.0`                | `v0.11.0`          |
-| `testjunit`      | `v0.1.0`                | `v0.8.0`           |
-| `testleaks`      | `v0.1.0`                | `v0.7.0`           |
-| `testlogger`     | `v0.12.0`               | `v0.38.0`          |
-| `testotel`       | `v0.1.0`                | `v0.8.0`           |
-| `testquarantine` | `v0.1.0`                | `v0.18.0`          |
-| `teststats`      | `v0.13.0`               | `v0.41.0`          |
-| `testtags`       | `v0.13.0`               | `v0.39.0`          |
-| `testtimeout`    | `v0.1.0`                | `v0.19.0`          |
-| `testtracing`    | `v0.1.0`                | `v0.24.0`          |
+| `testallure`     | `v0.13.0`               | `v0.48.0`          |
+| `testassert`     | `v0.10.0`               | `v0.37.0`          |
+| `testenv`        | `v0.1.0`                | `v0.10.0`          |
+| `testexplain`    | `v0.1.0`                | `v0.25.0`          |
+| `testflags`      | `v0.1.0`                | `v0.12.0`          |
+| `testjunit`      | `v0.1.0`                | `v0.9.0`           |
+| `testleaks`      | `v0.1.0`                | `v0.8.0`           |
+| `testlogger`     | `v0.12.0`               | `v0.39.0`          |
+| `testotel`       | `v0.1.0`                | `v0.9.0`           |
+| `testquarantine` | `v0.1.0`                | `v0.19.0`          |
+| `teststats`      | `v0.13.0`               | `v0.42.0`          |
+| `testtags`       | `v0.13.0`               | `v0.40.0`          |
+| `testtimeout`    | `v0.1.0`                | `v0.20.0`          |
+| `testtracing`    | `v0.1.0`                | `v0.25.0`          |
 
 Notable plugin changes in this period:
 
