@@ -114,6 +114,14 @@ func WithCaseParallel(opts ...ParallelOption) CaseOption {
 	}
 }
 
+// WithCaseFixturePolicy overrides the Runner's fixture settings for this Case.
+func WithCaseFixturePolicy(options ...FixturePolicyOption) CaseOption {
+	return func(c *Case) {
+		p := NewFixturePolicy(options...)
+		c.Fixtures.Policy = c.Fixtures.Policy.Merge(p)
+	}
+}
+
 // WithCaseFixture registers a named fixture for this Case. It overrides a
 // Runner fixture with the same name for this case's attempts.
 func WithCaseFixture(name string, fx Fixture) CaseOption {
