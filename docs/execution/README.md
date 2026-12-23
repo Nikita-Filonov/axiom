@@ -132,7 +132,7 @@ TestWrap enter
   BeforeTest
   body
   AfterTest
-  fixture cleanup (LIFO)
+  fixture cleanup (LIFO by default)
 TestWrap exit
 case.finish
 native child tests and testing.T.Cleanup finish
@@ -180,7 +180,8 @@ not Axiom policy, omitted the callback.
 ### Panic and cleanup rules
 
 - Panics in `BeforeTest`, the body, or a TestWrap are converted into a native test failure.
-- Panics in `AfterTest` or fixture teardown propagate.
+- Panics in `AfterTest` or fixture teardown propagate. The [cleanup policy](../policies#cleanup-panics)
+  determines whether the remaining fixture cleanups run after a cleanup panic.
 - Once execution enters the body gate, deferred `AfterTest` and fixture teardown run on panic, `FailNow`, and runtime
   `SkipNow`.
 - Final status is observed only after native children and cleanup can contribute failures.
