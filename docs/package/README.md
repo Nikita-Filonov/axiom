@@ -51,7 +51,7 @@ runner BeforeAll
   TestB
   TestC
 runner AfterAll
-  resource cleanups (LIFO)
+  resource cleanups (LIFO by default)
 ```
 
 ---
@@ -71,7 +71,7 @@ func RunPackageWith(r *Runner, entry func() int) int
 
 - `BeforeAll` hooks fire **exactly once**, before `entry` starts
 - `AfterAll` hooks fire **exactly once**, after `entry` returns or panics
-- runner-scoped resource cleanups run **exactly once**, in LIFO order, after `AfterAll`
+- resource teardown runs once after `AfterAll` and follows the runner's [cleanup policy](../policies)
 - the panic from `entry` is **propagated verbatim** after `AfterAll` and resource cleanups complete
 - the exit code returned by `entry` is returned verbatim
 
