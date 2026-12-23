@@ -173,18 +173,17 @@ raising a panic. A regular `cfg.Step` already emits its own lifecycle events.
 
 ```go
 // Emit a raw fact: the "create user" step has started.
-cfg.Event(axiom.NewEvent(
-	axiom.EventTypeStepStart,
-	axiom.WithEventName("create user"),
-))
+cfg.Event(axiom.NewEvent(axiom.EventTypeStepStart, axiom.WithEventName("create user")))
 
 // Emit another raw fact: the same step observed a panic-like failure payload.
 // Axiom does not calculate final status here. Consumers decide what this means.
-cfg.Event(axiom.NewEvent(
-	axiom.EventTypeStepPanic,
-	axiom.WithEventName("create user"),
-	axiom.WithEventMessage("database unavailable"),
-))
+cfg.Event(
+	axiom.NewEvent(
+		axiom.EventTypeStepPanic,
+		axiom.WithEventName("create user"),
+		axiom.WithEventMessage("database unavailable"),
+	),
+)
 ```
 
 Pass this option to `WithRunnerRuntime` or `WithCaseRuntime` to subscribe.

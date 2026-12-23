@@ -21,7 +21,7 @@ The [documentation index](../README.md) lists all guides and examples.
 | **Outcome**   | The final native test status and timing after child tests and cleanup finish.                                    |
 | **Fixture**   | A dependency created on first use, cached for one attempt and cleaned up after its test hooks.                   |
 | **Resource**  | A dependency created on first use, shared across cases and retries, and cleaned up when its runner finishes.     |
-| **Policies**  | Rules that govern how Axiom cleans up fixtures and resources and what runners share when joined.                 |
+| **Policies**  | Rules for resource setup failures, fixture and resource cleanup, and sharing resources across runners.           |
 | **Cache**     | A standalone concurrent store with typed keys and coordinated creation. Its owner handles cleanup.               |
 | **Meta**      | Descriptive information such as owner, tags, feature, severity and labels for grouping, filtering and reporting. |
 | **Params**    | Input data declared on a case and read by its test function.                                                     |

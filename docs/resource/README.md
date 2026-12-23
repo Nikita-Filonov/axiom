@@ -25,7 +25,8 @@ servers and other infrastructure that can stay open across cases and retries.
 - **Case** — shares the runner's resources across attempts. Cases can declare their own [fixtures](../fixture).
 - **Config** — use `cfg.Runner` to read the same resource inside a test or fixture.
 
-> **A retry reuses the same resource or constructor error.** Use a fixture when each attempt needs a fresh instance.
+> **Case retries share the runner's cache.** Constructor errors are cached by default.
+> Use a [setup policy](../policies#resource-setup) to retry initialization on the next lookup.
 
 ---
 
@@ -151,6 +152,31 @@ type Resource func(r *Runner) (value any, cleanup func(), err error)
 | `value, err := axiom.GetResource[T](runner, name)` | Returns the zero value and an error. |
 | `value := axiom.MustResource[T](runner, name)`     | Panics.                              |
 
+### Constructor errors
+
+`DefineResource`, `WithRunnerResourceKey`, `WithRunnerResource` and `WithResource` accept
+`WithResourceSetup` for a single definition. For example, if `ClientResource` can fail temporarily,
+allow a new lookup to try again.
+
+```go
+runner := axiom.NewRunner(
+	axiom.WithRunnerResource(
+		"client",
+		ClientResource,
+		axiom.WithResourceSetup(axiom.WithSetupFailure(axiom.SetupFailureModeRetry)),
+	),
+)
+```
+
+The current caller still receives the error or panic shown above. Use `GetResource` or
+`TryGet` to handle the error and continue. See the [runnable example](../policies#resource-setup).
+
+Registering a replacement by name replaces its setup policy too. Use the registration options
+when changing definitions. A direct assignment to `Resources.Registry` changes only the constructor.
+
+Existing calls without options still work. If you store a registration function in a variable
+with an explicit function type, add the trailing `...axiom.ResourceOption` to that type.
+
 ---
 
 ## Lifecycle
@@ -162,7 +188,9 @@ A case can trigger the first lookup, or you can preload the resource as in the e
 ```text
 First lookup → run constructor
 ├── success → cache value → share across cases and retries
-└── error   → cache error → return it on later lookups
+└── error
+    ├── SetupFailureModeCache → return the same error on later lookups
+    └── SetupFailureModeRetry → run the constructor on the next lookup
 
 Runner finishes → AfterAll → resource cleanup
 ```
@@ -182,14 +210,14 @@ db cleanup
 Use `WithRunnerResourcePolicy` and `WithResourceCleanup` to set the
 [cleanup order, priority, and panic handling](../policies#cleanup-order-and-priority).
 
-If a resource constructor returns an error, its cleanup is not registered and the value is not cached. The error is
-cached for the lifetime of the runner — see [Concurrency model](#concurrency-model).
+If a constructor returns an error, Axiom discards its value and cleanup. Release any partially
+acquired resources inside the constructor before returning the error.
 
 ### Key characteristics
 
 - **Lazy setup** — an unused definition creates no resource and registers no cleanup.
 - **One instance per name** — all cases and retries see the cached value within a runner.
-- **Coordinated access** — constructor execution, caching and cleanup registration happen once.
+- **Coordinated access** — only one constructor runs at a time for a given name.
 - **Runner ownership** — cleanup happens after `AfterAll`. Joining runners can change who owns cleanup.
 
 ---
@@ -200,13 +228,13 @@ Call `base.Join(other)` while both runners are idle. The new runner has its own 
 `Resources.Join` merges policies field by field. Explicit settings from `other` take precedence.
 The resulting [join mode](../policies#resource-joins) applies to both inputs.
 
-- Definitions merge by name. In modes that reuse cached values, the caches merge separately. In each merge,
-  `other` wins when both inputs have the same name.
+- Definitions merge by name. The winning definition carries its own setup policy, including the default.
+  In modes that reuse cached values, the caches merge separately. In each merge, `other` wins on a name collision.
 - `JoinModeFresh` starts with definitions only. `JoinModeBorrow` shares cached values while the
   original runners retain cleanup responsibility and must outlive the borrower.
 - `JoinModeInherit` copies all registered cleanups, including both callbacks when two resources share a name.
   The joined runner applies its own cleanup policy to the combined list.
-- Constructor errors stay with the original runner. The joined runner can retry construction.
+- Constructor errors stay with the original runner. Both a copy and a joined runner can retry construction.
 
 `Runner.Copy()` always copies the cache and cleanup list, regardless of the join mode. Cached values remain shared.
 
@@ -216,18 +244,16 @@ The resulting [join mode](../policies#resource-joins) applies to both inputs.
 
 `GetResource` is safe to call concurrently from multiple goroutines.
 
-Concurrent callers get the following guarantees.
-
-- the resource constructor is executed **at most once** for a cache miss
-- all successful callers observe the **same cached instance**
-- if initialization fails, all callers observe the **same cached error**
-- a successful constructor's cleanup callback is registered **only once** within that runner
+- Callers waiting on the same constructor share its result, including an error.
+- A constructor panic propagates to the caller. `runtime.Goexit` ends the calling goroutine.
+  In both cases, waiters receive a `setup aborted` error. The same failure mode applies to the next lookup.
+- With `SetupFailureModeCache`, the error stays cached for the runner's lifetime.
+- With `SetupFailureModeRetry`, the next lookup starts a new setup. Existing waiters still receive
+  the original error.
+- All successful callers share one cached instance. Axiom registers its cleanup once per runner.
 
 Resource values themselves must still be safe for the way tests use them. If parallel tests share a resource and mutate
 it, the resource must provide its own synchronization.
-
-Initialization errors are cached for the runner lifetime. A failed resource constructor is not retried automatically by
-subsequent `GetResource` calls.
 
 ---
 
@@ -255,7 +281,7 @@ type ResourceDef[T any] struct {
 	// unexported fields
 }
 
-func DefineResource[T any](name string, build TypedResource[T]) ResourceDef[T]
+func DefineResource[T any](name string, build TypedResource[T], options ...ResourceOption) ResourceDef[T]
 func (d ResourceDef[T]) Key() ResourceKey[T]
 func (d ResourceDef[T]) Name() string
 func (d ResourceDef[T]) Get(runner *Runner) T
@@ -269,7 +295,7 @@ func (d ResourceDef[T]) TryGet(runner *Runner) (T, error)
 ### Registration
 
 ```go
-func WithRunnerResourceKey[T any](key ResourceKey[T], build TypedResource[T]) RunnerOption
+func WithRunnerResourceKey[T any](key ResourceKey[T], build TypedResource[T], options ...ResourceOption) RunnerOption
 func WithRunnerResources(defs ...ResourceRegistrar) RunnerOption
 ```
 

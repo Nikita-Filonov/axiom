@@ -1,5 +1,6 @@
 # 📘 Fixture and Resource Policies
 
+`SetupPolicy` controls how one [resource](../resource) handles setup failures.
 `FixturePolicy` controls [fixture](../fixture) cleanup after `AfterTest`.
 `ResourcePolicy` controls [resource](../resource) cleanup after `AfterAll` and sharing between runners.
 
@@ -11,13 +12,15 @@
 - [Example](#example)
 - [Configuration](#configuration)
 - [Lifecycle](#lifecycle)
+- [Resource setup](#resource-setup)
 - [Resource joins](#resource-joins)
 
 ---
 
 ## Overview
 
-- **Default** — clean up in reverse registration order and stop on the first panic.
+- **Default** — cache resource errors, clean up in reverse registration order and stop on the first panic.
+- **Resource** — allow a new lookup to retry a failed constructor for this resource only.
 - **Runner** — configure fixture and resource cleanup independently. Choose how resources are joined.
 - **Case** — override individual fixture cleanup settings for this case.
 - **Config** — `cfg.Fixtures.Policy` holds the effective policy for this attempt.
@@ -108,6 +111,7 @@ cleanup postgres data
 | Runner fixtures  | `WithRunnerFixturePolicy`  | `WithFixtureCleanup`                      |
 | Case fixtures    | `WithCaseFixturePolicy`    | `WithFixtureCleanup`                      |
 | Runner resources | `WithRunnerResourcePolicy` | `WithResourceCleanup`, `WithResourceJoin` |
+| One resource     | `WithResourceSetup`        | `WithSetupFailure`                        |
 
 Both cleanup options accept `WithCleanupOrder`, `WithCleanupPriority` and `WithCleanupPanic`.
 Omitted fields inherit the enclosing settings. `WithResourceJoin` accepts `WithJoinMode`.
@@ -148,6 +152,87 @@ parallel cases. A nil priority inherits the enclosing setting.
 | Priority panics | Propagate immediately before any cleanup. | Discard partial rankings. Run all callbacks in the configured LIFO or FIFO order. |
 | Cleanup panics  | Propagate immediately.                    | Run the remaining callbacks.                                                      |
 | After a panic   | No further work.                          | Rethrow the first panic, including a panic from the priority function.            |
+
+---
+
+## Resource setup
+
+Use `WithResourceSetup` on a resource whose constructor can safely run again after a failure.
+The setting applies to that definition alone. A successful lookup always caches the value.
+
+| Failure mode                      | Next lookup after a setup failure      |
+|-----------------------------------|----------------------------------------|
+| `SetupFailureModeCache` (default) | Return the cached error.               |
+| `SetupFailureModeRetry`           | Run the constructor again.             |
+
+The database in this example becomes available between two lookups in the same case.
+The first `TryGet` returns the error immediately. The next call starts a new setup.
+
+```go
+package example_test
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/Nikita-Filonov/axiom"
+)
+
+func TestResourceSetup(t *testing.T) {
+
+	// -------------------------------------------------------------------------
+	// Resource definition
+	// -------------------------------------------------------------------------
+
+	ready := false
+	connect := func(*axiom.Runner) (string, func(), error) {
+		if !ready {
+			return "", nil, errors.New("database starting")
+		}
+		fmt.Println("connected")
+		return "db", func() { fmt.Println("closed") }, nil
+	}
+
+	db := axiom.DefineResource(
+		"database",
+		connect,
+		axiom.WithResourceSetup(axiom.WithSetupFailure(axiom.SetupFailureModeRetry)),
+	)
+
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
+
+	runner := axiom.NewRunner(axiom.WithRunnerResources(db))
+	c := axiom.NewCase(axiom.WithCaseName("database startup"))
+
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
+		if _, err := db.TryGet(cfg.Runner); err != nil {
+			fmt.Println(err)
+		}
+
+		// Simulate the database becoming available before the next lookup.
+		ready = true
+		fmt.Println("first read:", db.Get(cfg.Runner))
+		fmt.Println("second read:", db.Get(cfg.Runner))
+	})
+}
+```
+
+**Expected result**
+
+```text
+resource "database" failed: database starting
+connected
+first read: db
+second read: db
+closed
+```
+
+Only the successful setup registers a cleanup. Callers waiting on the same setup
+[share its result](../resource#concurrency-model). The policy adds no retry loop or delay
+and leaves the case's [Retry](../retry) settings unchanged.
 
 ---
 

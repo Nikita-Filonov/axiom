@@ -22,7 +22,7 @@ framework. Each subfolder provides focused reference material and examples.
 - [./execution](./execution) — execution decisions, terminal outcomes, and engine boundaries
 - [./fixture](./fixture) — lazy resource lifecycle, dependency model, cleanup, typed keys and definitions
 - [./resource](./resource) — runner-scoped shared resources, lifecycle, concurrency, deterministic teardown, typed keys
-- [./policies](./policies) — cleanup order, panic handling, and resource sharing across runners
+- [./policies](./policies) — resource setup failures, cleanup order, panic handling, and resource sharing across runners
 - [./meta](./meta) — tags, labels, severity, epics, features, stories, layers
 - [./log](./log) — structured logging via Runtime log sinks
 - [./assert](./assert) — structured assertion events and runtime assert sinks
