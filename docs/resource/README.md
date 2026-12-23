@@ -243,7 +243,9 @@ The resulting [join mode](../policies#resource-joins) applies to both inputs.
 
 ## Concurrency model
 
-`GetResource` is safe to call concurrently from multiple goroutines.
+`axiom.NewRunner` prepares the resource registry for concurrent `GetResource` calls.
+If you build a `Runner` manually, call `runner.Resources.Normalize()` once after registering resources
+and before sharing the runner across goroutines. Keep the registry and its policies unchanged during execution.
 
 - Callers waiting on the same constructor share its result, including an error.
 - A constructor panic propagates to the caller. `runtime.Goexit` ends the calling goroutine.

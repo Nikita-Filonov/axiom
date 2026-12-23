@@ -5,6 +5,23 @@ versions and plugin versions are independent. The first core release in this per
 
 ## Core versions
 
+### v1.25.0 — 2026-12-23
+
+- Added [cleanup policies](docs/policies/README.md#cleanup-order-and-priority) for fixtures and resources.
+  Choose LIFO (default) or FIFO, assign priorities by name, and decide whether to stop at the first panic
+  (default) or run the remaining callbacks before rethrowing it. Cases can override fixture cleanup settings.
+- Added [resource join modes](docs/policies/README.md#resource-joins) to `Runner.Join`. `JoinModeInherit` (default)
+  shares cached values and copies cleanups. `JoinModeFresh` starts with an empty cache. `JoinModeBorrow` shares
+  cached values while the original runners retain cleanup responsibility.
+- Added [per-resource setup policies](docs/policies/README.md#resource-setup). `SetupFailureModeCache` (default)
+  keeps constructor errors for the runner's lifetime. `SetupFailureModeRetry` lets the next lookup retry setup
+  without retrying the case. Successful values remain cached in both modes.
+- Callers waiting on a resource constructor now receive a `setup aborted` error if the constructor panics
+  or calls `runtime.Goexit`. The panic or exit still propagates to the caller running the constructor.
+- **Breaking change for explicit function types** — `DefineResource`, `WithResource`, `WithRunnerResource` and
+  `WithRunnerResourceKey` now accept resource options. Existing calls still compile. If you store one of these
+  functions in an explicitly typed variable, add `...axiom.ResourceOption` as the final parameter of its type.
+
 ### v1.24.0 — 2026-12-14
 
 - Added `NewDebugLogf`, `NewInfoLogf`, `NewWarningLogf`, `NewErrorLogf`, and `NewFatalLogf` to create log
