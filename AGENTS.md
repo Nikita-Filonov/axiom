@@ -47,27 +47,48 @@ If there is no precedent, choose the simplest design that solves the current pro
 
 ## Documentation
 
-- Write in English. Preserve the existing navigation, terminology and examples when editing a guide.
-  Keep editorial changes local unless a wider restructuring is requested.
+Write in English. Start from the closest guide and keep its structure. Preserve existing anchors,
+terminology, examples and caveats. Keep edits local unless a wider restructuring is requested.
+
+- Start with `# 📘 Name` and a short description. On multi-section pages, add `## 📑 Table of Contents`
+  with links to the main sections in order. Separate sections with `---` and use code spans for API names.
+- **Overview** — use short bullets for **Default**, **Runner**, **Case** and **Config**. Adapt the labels
+  to the actual scopes. Highlight the most important caveat in a blockquote.
+- **Example** — introduce one scenario, show runnable Go code and follow it with **Expected result**.
+- **Configuration** — use a table for options, defaults and behavior. Show how overrides combine.
+- **Lifecycle** — explain ordering, ownership, cleanup and failure behavior where relevant.
+  Use a diagram for execution order and a table to compare outcomes.
+- Explain each contract in its owning guide. Elsewhere, summarize it and link back.
+  Repeat an example when it shows a different decision or outcome.
+
+### Axiom core
+
+- Follow [Retry](docs/retry), [Parallel](docs/parallel) and [Skip](docs/skip) in `docs/<concept>/README.md`.
+  Use `Overview` → `Example` → `Configuration` → `Lifecycle`, then add topic-specific sections as needed.
+  Keep core examples independent of integrations.
 - Keep the **complete flat list of core guides** in both [README.md](README.md) and
-  [docs/README.md](docs/README.md). This duplication is intentional. Keep the same order and update both
-  lists together. Follow the existing path labels and one-line descriptions.
+  [docs/README.md](docs/README.md). Update both together in the same order with one-line descriptions.
   Use `[./docs/runner](./docs/runner)` at the root and `[./runner](./runner)` in the docs index.
-- Keep core guides in `docs/<concept>/README.md`. Give each concept a short, link-free definition
-  in the [glossary](docs/glossary). Keep API details in the guide.
-- Follow a neighboring guide. Start with `# 📘 Name` and a short description. For multiple sections, include
-  `## 📑 Table of Contents` with matching links. Preserve existing anchors and use code spans for API names.
-- Explain each contract in its owning guide. Elsewhere, summarize the relevant rule and link to the details.
-- State defaults, overrides and failure behavior where they affect the caller. Use tables for comparisons
-  and diagrams for ordering. Omit filler, repeated summaries and comments that narrate syntax.
-- Keep integration-specific installation and examples in the module README. Link from the
-  [module index](plugins). Keep core examples independent of integrations.
+- Give each concept a short, link-free definition in the [glossary](docs/glossary). Keep API details in the guide.
+
+### Plugins and resources
+
+- Follow [testallure](plugins/testallure) in `plugins/<module>/README.md`, including the title format.
+  Use `Overview` → `Installation` → `Example` → `Configuration` → `Lifecycle`.
+- Pin compatible core and module versions in one `go get` command. Show how to run the example and
+  where to find its output. Register plugins with `WithRunnerPlugins` or `WithCasePlugins` and runner
+  resources such as [testenv](plugins/testenv) and [testflags](plugins/testflags) with `WithRunnerResources`.
+- Keep small modules on one page. For longer walkthroughs, use `plugins/<module>/docs/TOPIC.md`.
+  Keep the basic example in the README and link to each guide under a final `Documentation` section,
+  as in [teststats](plugins/teststats#documentation). Put `[Plugin overview](../README.md)` before each guide's contents.
+- Keep the [module index](plugins) flat, with one link and a one-line description per module.
 
 ## Examples and checks
 
-- Teach one behavior per example. Use `package example_test` and real imports for standalone Go tests.
-  Introduce any prerequisites for fragments. Use `cfg.T()` inside an attempt, or `cfg.TB()` for decorated calls.
-  Show a visible result, including expected failures. Keep multi-file examples in [docs/usage](docs/usage).
+- Use `package example_test` and real imports for standalone Go tests. Introduce prerequisites for fragments.
+  Use `cfg.T()` inside an attempt or `cfg.TB()` for decorated calls. Keep multi-file examples in [docs/usage](docs/usage).
+- Group runner defaults, case overrides and execution with the comment banners shown in [Retry](docs/retry#example).
+  Explain decisions and non-obvious behavior inline. Flag intentional failures before the code and show the outcome.
 - Match GoDoc to the implementation. Format Go code and snippets with `gofmt`. Compile complete Markdown
   examples separately, exercise the behavior shown and check relative links and heading anchors.
 - Follow [local verification](CONTRIBUTING.md#local-verification) for affected modules. Root tests do not
