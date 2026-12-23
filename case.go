@@ -141,9 +141,8 @@ func WithCaseFixtureKey[T any](key FixtureKey[T], build TypedFixture[T]) CaseOpt
 		panic("fixture: nil constructor")
 	}
 
-	return WithCaseFixture(key.name, func(cfg *Config) (any, func(), error) {
-		return build(cfg)
-	})
+	fixture := func(cfg *Config) (any, func(), error) { return build(cfg) }
+	return WithCaseFixture(key.name, fixture)
 }
 
 // WithCaseFixtures registers a batch of typed fixture definitions on the Case.
