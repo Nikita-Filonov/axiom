@@ -1,14 +1,18 @@
 # 📘 Philosophy
 
+Axiom adds a shared execution model to Go tests. Teams can define how tests run, acquire
+dependencies and report results while keeping ordinary `TestXxx` functions.
+
 ---
 
 ## 📑 Table of Contents
 
 - [Overview](#overview)
-- [What Axiom is not](#what-axiom-is-not)
+- [Example](#example)
+- [Core idea](#core-idea)
 - [Where Axiom fits](#where-axiom-fits)
 - [Axiom and other testing tools](#axiom-and-other-testing-tools)
-- [Core idea](#core-idea)
+- [What Axiom is _not_](#what-axiom-is-not)
 - [Design principles](#design-principles)
 - [Summary](#summary)
 
@@ -16,66 +20,15 @@
 
 ## Overview
 
-Axiom is **not a replacement** for Go’s `testing` package. It is also not an **assertion or mocking framework**.
-
-Axiom is a **test execution engine** that extends Go’s native testing model with structured lifecycle, composition, and
-extensibility — without modifying or hiding the underlying `testing` package.
-
----
-
-## What Axiom is _not_
-
-Axiom does not:
-
-- replace `testing.T`
-- introduce a DSL (`describe`, `it`, `expect`, etc.)
-- provide assertions or mocks
-- modify or wrap Go’s testing runtime
-- change how tests are discovered or executed by `go test`
-
-If you are looking for a DSL-driven test framework or a replacement for Go’s testing philosophy, Axiom is **not** that.
-
-> **If you like Go’s testing philosophy — Axiom is for you.**
-> **If you want a DSL — it’s not.**
+- **Go** discovers tests, schedules subtests and reports failures through `go test`.
+- **Axiom** combines settings, runs hooks and manages dependencies for each test attempt.
+- **Your tests** describe the scenario and choose the assertion and mocking libraries.
 
 ---
 
-## Where Axiom fits
+## Example
 
-Axiom operates at the **execution layer** of a test stack:
-
-```text
-┌──────────────────────────────┐
-│ Assertions & Mocks           │  ← testify, require, gomock
-├──────────────────────────────┤
-│ Test Logic & Steps           │  ← your test code
-├──────────────────────────────┤
-│ Execution Model              │  ← Axiom
-│  - fixtures                  │
-│  - retries                   │
-│  - hooks                     │
-│  - metadata                  │
-│  - plugins                   │
-├──────────────────────────────┤
-│ Go testing package           │  ← testing.T
-└──────────────────────────────┘
-```
-
-- Go’s `testing` package remains the foundation
-- Axiom builds **on top of it**, not around it
-- Assertion and mocking libraries work **unchanged**
-
----
-
-## Axiom and other testing tools
-
-Axiom is designed to work **alongside** existing Go testing tools:
-
-- `testify` / `require` — assertions
-- `gomock`, `testify/mock` — mocks
-- standard `testing` helpers
-
-Example:
+The runner sets platform defaults. The login case uses a named step and Testify assertions on the native Go subtest.
 
 ```go
 package example_test
@@ -87,6 +40,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// -----------------------------------------------------------------------------
+// Runner-level defaults
+// -----------------------------------------------------------------------------
 
 var runner = axiom.NewRunner(
 	axiom.WithRunnerMeta(
@@ -120,62 +77,112 @@ func login() LoginResponse {
 }
 
 func TestUserLogin(t *testing.T) {
+
+	// -------------------------------------------------------------------------
+	// Case definition
+	// -------------------------------------------------------------------------
+
 	c := axiom.NewCase(
 		axiom.WithCaseName("user can login"),
 	)
 
-	// Runner is assumed to be defined elsewhere (platform / domain runner)
-	runner.RunCase(t, c, func(cfg *axiom.Config) {
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
 
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
 		cfg.Step("validate response", func() {
 			resp := login()
 
 			// Assertions are handled by testify
-			require.True(cfg.SubT, resp.OK)
-			assert.Equal(cfg.SubT, 200, resp.Status)
+			require.True(cfg.T(), resp.OK)
+			assert.Equal(cfg.T(), 200, resp.Status)
 		})
 	})
 }
-
 ```
 
-Axiom does not interfere with these tools and does not attempt to replace them.
+**Expected result**
+
+The simulated login returns `OK: true` and status `200`. Both checks pass on the first attempt.
+The runner allows two attempts, so a failed check would make the case eligible for one [retry](../retry).
 
 ---
 
 ## Core idea
 
-Axiom focuses on problems that Go’s testing package intentionally leaves open:
+Separate settings that many tests share from the work a specific scenario performs.
 
-- test lifecycle and execution model
-- resource management (fixtures)
-- isolated retry attempt lifecycles
-- metadata and test classification
-- hooks and extensibility
-- predictable composition of global and local configuration
+- A [Runner](../runner) sets defaults for metadata, hooks, plugins and scheduling.
+- A [Case](../case) names the scenario, supplies parameters and overrides selected defaults.
+- A [Config](../config) makes the merged settings available to one attempt.
+- [Fixtures](../fixture) isolate setup and cleanup per attempt. [Resources](../resource) share
+  infrastructure across the runner's cases and retries.
 
-Instead of reinventing these concepts per project, Axiom provides a **composable runtime engine** that teams can build
-upon.
+The [usage example](../usage) shows how a team can compose platform and service runners from these pieces.
+
+---
+
+## Where Axiom fits
+
+Axiom operates at the **execution layer** of a test stack.
+
+```text
+┌──────────────────────────────┐
+│ Assertions & Mocks           │  ← testify, require, gomock
+├──────────────────────────────┤
+│ Test Logic & Steps           │  ← your test code
+├──────────────────────────────┤
+│ Execution Model              │  ← Axiom
+│  - fixtures                  │
+│  - retries                   │
+│  - hooks                     │
+│  - metadata                  │
+│  - plugins                   │
+├──────────────────────────────┤
+│ Go testing package           │  ← testing.T
+└──────────────────────────────┘
+```
+
+The test still receives a native `*testing.T`. Use `cfg.T()` in the test body for helpers that require it.
+
+---
+
+## Axiom and other testing tools
+
+| Task                        | Tool                                                                                 |
+|-----------------------------|--------------------------------------------------------------------------------------|
+| Assertions                  | `testify/assert` and `testify/require`, as in the [example](#example)                |
+| Mocks                       | `gomock` or `testify/mock`                                                           |
+| Subtests and native cleanup | `testing.T` and standard Go helpers                                                  |
+| Structured reporting        | Axiom [events](../events), [assertion facts](../assert) and [artefacts](../artefact) |
+
+---
+
+## What Axiom is _not_
+
+- **A separate test runner for Go** — discovery and the final test result stay with `go test`.
+- **A testing DSL** — use functions and explicit registration. There is no `describe`, `it` or `expect` syntax.
+- **An assertion or mocking framework** — your libraries perform checks and create mocks. Axiom can
+  report their results without changing Go's testing runtime.
 
 ---
 
 ## Design principles
 
-- explicit over implicit
-- composition over inheritance
-- no hidden magic
-- no DSL
-- no reflection-driven execution
-- full compatibility with `go test`
-
-Axiom preserves the spirit of Go testing: simple, explicit, and predictable — while providing the missing building
-blocks needed for large, structured test suites.
+- **Simplicity** — an ordinary test needs a runner, a case and a test function. Add a suite only when
+  several cases need a shared boundary.
+- **Explicit registration** — callers can see which hooks, plugins and suite methods will run.
+  Execution never depends on reflection-based discovery.
+- **Declarative configuration** — declare dependencies with the case. Acquire them when the test uses them.
+- **Composition** — combine runner defaults and case overrides without an inheritance hierarchy.
+- **Predictable execution** — make setup order, retry isolation and cleanup ownership visible.
+- **Native Go** — keep tests compatible with `go test` and existing helpers.
 
 ---
 
 ## Summary
 
-- Axiom extends Go testing — it does not replace it
-- Axiom complements assertion and mocking libraries
-- Axiom provides execution structure, not test logic
-- Axiom is designed for teams building test platforms, not just tests
+When building a test platform, put shared lifecycle decisions in the runner. Leave scenario-specific
+actions, assertions and mocks in the test. A reader can then follow a case from its declaration to its
+steps using the same Go tools they use for the rest of the codebase.

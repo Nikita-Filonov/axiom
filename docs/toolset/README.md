@@ -1,97 +1,37 @@
 # 📘 Toolset
 
-`Toolset` is a typed convenience layer over `Local`.
-
-It combines:
-
-- a typed local key
-- a builder function
-- a `Bind` hook
-- a typed `Use` adapter for the test body
-
-`Toolset` is useful when the same group of runtime helpers should be prepared before the test body and consumed as a
-typed bundle.
+A `Toolset` groups helpers prepared for one attempt. Bind them once in a hook and access them
+through `cfg.Tools` in the test body.
 
 ---
 
 ## 📑 Table of Contents
 
-- [Why Toolset exists](#why-toolset-exists)
-- [API](#api)
+- [Overview](#overview)
 - [Example](#example)
-- [Naming](#naming)
-- [Generic Service Toolsets](#generic-service-toolsets)
+- [Configuration](#configuration)
 - [Lifecycle](#lifecycle)
-- [Concurrency](#concurrency)
-- [Missing Bind](#missing-bind)
-- [Use vs Action](#use-vs-action)
+- [Why `Toolset` exists](#why-toolset-exists)
+- [`Use` vs `Action`](#use-vs-action)
+- [Generic service toolsets](#generic-service-toolsets)
 
 ---
 
-## Why `Toolset` exists
+## Overview
 
-Without a toolset, every test body may end up repeating setup code:
+- **Definition** — `NewToolset` combines a typed [Local](../local) key with a builder.
+- **Runner** — register `Tools.Bind` in `WithBeforeTest` to build the bundle for every case.
+- **Case** — register the same hook on a single case to limit where it runs.
+- **Config** — `Tools.Use` supplies `ConfigWithTools[T]`. `Tools.Action` passes `*Config` and `T` separately.
 
-```go
-runner.RunCase(t, c, func(cfg *axiom.Config) {
-	assertions := NewAssertions(cfg.T())
-	client := getServiceClient(cfg.Runner)
-	trace := getTraceClient(cfg.Runner)
-
-	_ = assertions
-	_ = client
-	_ = trace
-})
-```
-
-Or every package starts creating its own case context wrapper:
-
-```go
-type CardsCaseCtx struct {
-	*axiom.Config
-	Assertions *Assertions
-	Client     CardsClient
-	Trace      *TraceClient
-}
-```
-
-`Toolset` keeps the core `Config` non-generic while still giving the test body a typed view:
-
-```go
-Tools.Use(func(cfg *axiom.ConfigWithTools[*ServiceTools]) {
-	cfg.Tools.Assertions.NoError(err)
-})
-```
-
----
-
-## API
-
-```go
-type ConfigWithTools[T any] struct {
-	*Config
-	Tools T
-}
-
-type Toolset[T any]
-
-func NewToolset[T any](name string, build func(*Config) T) Toolset[T]
-
-func (t Toolset[T]) Bind(cfg *Config)
-func (t Toolset[T]) Use(action func(*ConfigWithTools[T])) TestAction
-func (t Toolset[T]) Action(action func(*Config, T)) TestAction
-func (t Toolset[T]) Get(cfg *Config) (T, bool)
-func (t Toolset[T]) Must(cfg *Config) T
-```
-
-- `Bind` stores the built value in `cfg.Local`.
-- `Use` reads that value and passes a typed `ConfigWithTools[T]` to the action.
-- `Action` is an alternative adapter. It reads the same value and passes the original `*Config` and typed tools as 
-  separate arguments.
+> **Bind before use.** Both adapters read the value from the current attempt. Neither calls the builder.
 
 ---
 
 ## Example
+
+The builder creates an assertion helper and a service client. The test calls the client with
+`cfg.Context.RPC` and checks the response.
 
 ```go
 package example_test
@@ -143,6 +83,11 @@ var Tools = axiom.NewToolset("example.service.tools", func(cfg *axiom.Config) *S
 })
 
 func TestToolsetExample(t *testing.T) {
+
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
 	runner := axiom.NewRunner(
 		axiom.WithRunnerHooks(
 			axiom.WithBeforeTest(Tools.Bind),
@@ -153,6 +98,10 @@ func TestToolsetExample(t *testing.T) {
 		axiom.WithCaseName("toolset example"),
 	)
 
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
+
 	runner.RunCase(t, c, Tools.Use(func(cfg *axiom.ConfigWithTools[*ServiceTools]) {
 		resp, err := cfg.Tools.Client.Get(cfg.Context.RPC)
 
@@ -162,20 +111,55 @@ func TestToolsetExample(t *testing.T) {
 }
 ```
 
-The builder runs when `Tools.Bind` runs. When used as `WithBeforeTest(Tools.Bind)`, it runs inside the case subtest and
-can safely use `cfg.T()` / `cfg.SubT`.
+**Expected result**
+
+The fake client returns `"ok"` and a nil error. Both assertions run against the current subtest and pass.
 
 ---
 
-## Naming
+## Configuration
+
+Pass a key name and a builder to `NewToolset`. The builder receives the `Config` for the current attempt.
+
+### API
+
+```go
+type ConfigWithTools[T any] struct {
+	*Config
+	Tools T
+}
+
+type Toolset[T any] struct {
+	// unexported fields
+}
+
+func NewToolset[T any](name string, build func(*Config) T) Toolset[T]
+
+func (t Toolset[T]) Bind(cfg *Config)
+func (t Toolset[T]) Use(action func(*ConfigWithTools[T])) TestAction
+func (t Toolset[T]) Action(action func(*Config, T)) TestAction
+func (t Toolset[T]) Get(cfg *Config) (T, bool)
+func (t Toolset[T]) Must(cfg *Config) T
+```
+
+- `Bind` stores the built value in `cfg.Local`.
+- `Use` reads that value and passes a typed `ConfigWithTools[T]` to the action.
+- `Action` is an alternative adapter. It reads the same value and passes the original `*Config` and typed tools as
+  separate arguments.
+- `Get` and `Must` read the bound value directly. A missing binding returns `false` from `Get` and causes `Must` to panic.
+
+### Naming
 
 Toolset names become local key names. Together with the toolset type, they define the local slot used for lookup and
 error messages.
 
-Prefer namespaced names:
+Use a namespaced key in each service package. These declarations live in separate packages.
 
 ```go
 var Tools = axiom.NewToolset("cardsservice.tools", buildCardsTools)
+```
+
+```go
 var Tools = axiom.NewToolset("cashbackservice.tools", buildCashbackTools)
 ```
 
@@ -183,10 +167,104 @@ Avoid overly generic reusable names such as `"tools"` in shared packages.
 
 ---
 
-## Generic Service Toolsets
+## Lifecycle
+
+1. `BeforeTest` calls `Tools.Bind` inside the subtest, where the builder can use `cfg.T()`.
+2. `Bind` stores the result in `cfg.Local`. `Use` and `Action` read that same value.
+3. Every retry and every other case gets a separate store. The builder runs again on the next bind.
+
+Use a [resource](../resource) for shared infrastructure and a [fixture](../fixture) for lazy setup
+with cleanup. A toolset can combine both with helpers bound to the current test.
+
+### Missing bind
+
+If `Use` or `Action` runs before `Bind`, the lookup panics because the local value is missing.
+Axiom reports that panic as a test failure.
+
+Register the hook when configuring the runner.
+
+```go
+runner := axiom.NewRunner(
+	axiom.WithRunnerHooks(
+		axiom.WithBeforeTest(Tools.Bind),
+	),
+)
+```
+
+### Concurrency
+
+`Toolset` uses `Local`, so it follows the same concurrency model.
+
+- bind before the test body
+- read in the test body
+- avoid concurrent mutation unless the stored value owns its synchronization
+
+`Toolset` does not make the tools inside it thread-safe.
+
+---
+
+## Why `Toolset` exists
+
+In a service package with its own client and assertions, every test body may end up repeating setup code.
+
+```go
+runner.RunCase(t, c, func(cfg *axiom.Config) {
+	assertions := NewAssertions(cfg.T())
+	client := getServiceClient(cfg.Runner)
+	trace := getTraceClient(cfg.Runner)
+
+	_ = assertions
+	_ = client
+	_ = trace
+})
+```
+
+A package might also define its own case context wrapper.
+
+```go
+type CardsCaseCtx struct {
+	*axiom.Config
+	Assertions *Assertions
+	Client     CardsClient
+	Trace      *TraceClient
+}
+```
+
+`Toolset` keeps the core `Config` non-generic. Using `Tools` from the example, the test can check
+an error `err` through the typed view.
+
+```go
+Tools.Use(func(cfg *axiom.ConfigWithTools[*ServiceTools]) {
+	cfg.Tools.Assertions.NoError(err)
+})
+```
+
+---
+
+## `Use` vs `Action`
+
+Given the `ServiceTools` and `Tools` from the example and an error `err`, `Use` exposes helpers on `cfg.Tools`.
+
+```go
+Tools.Use(func(cfg *axiom.ConfigWithTools[*ServiceTools]) {
+	cfg.Tools.Assertions.NoError(err)
+})
+```
+
+`Action` keeps the original `*Config` and passes the same tools as a second argument.
+
+```go
+Tools.Action(func(cfg *axiom.Config, tools *ServiceTools) {
+	tools.Assertions.NoError(err)
+})
+```
+
+---
+
+## Generic service toolsets
 
 When many packages follow the same pattern, keep the bundle generic and only provide the service-specific client
-resolver.
+resolver. This version assumes the shared package also provides `TraceClient` and `GetTraceClient`.
 
 ```go
 type ServiceTools[C any] struct {
@@ -209,77 +287,11 @@ func NewServiceToolset[C any](
 }
 ```
 
-Then a service package only declares:
+A service package supplies the resolver for its own resource.
 
 ```go
 var Tools = NewServiceToolset(
 	"cardsservice.tools",
 	getCardsServiceClientResource,
 )
-```
-
----
-
-## Lifecycle
-
-`Toolset` values are stored in `Config.Local`.
-
-That means they are:
-
-- fresh for every retry attempt
-- scoped to one `Config`
-- not shared across cases
-- not runner-level cache
-
-Use `Resource` for shared infrastructure. Use `Fixture` for lazy setup with cleanup. Use `Toolset` for already prepared
-runtime helpers that the test body should consume ergonomically.
-
----
-
-## Concurrency
-
-`Toolset` uses `Local`, so it follows the same concurrency model:
-
-- bind before the test body
-- read in the test body
-- avoid concurrent mutation unless the stored value owns its synchronization
-
-`Toolset` does not make the tools inside it thread-safe.
-
----
-
-## Missing Bind
-
-If `Use` or `Action` runs before `Bind`, the test fails with a missing local value.
-
-The intended setup is:
-
-```go
-runner := axiom.NewRunner(
-	axiom.WithRunnerHooks(
-		axiom.WithBeforeTest(Tools.Bind),
-	),
-)
-```
-
-This keeps tool preparation explicit and visible at runner/case configuration level.
-
----
-
-## `Use` vs `Action`
-
-`Use` is useful when a single wrapper value reads better:
-
-```go
-Tools.Use(func(cfg *axiom.ConfigWithTools[*ServiceTools]) {
-	cfg.Tools.Assertions.NoError(err)
-})
-```
-
-`Action` is useful when the generic wrapper type is too noisy in the test body:
-
-```go
-Tools.Action(func(cfg *axiom.Config, tools *ServiceTools) {
-	tools.Assertions.NoError(err)
-})
 ```

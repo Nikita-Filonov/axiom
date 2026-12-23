@@ -1,63 +1,167 @@
 # 📘 Config
 
-`Config` is the **runtime execution model** for a single test attempt (including retries).
-
-Where:
-
-- `Runner` defines global infrastructure,
-- `Case` describes the logical test scenario,
-
-`Config` starts as the **fully merged, normalized snapshot** of everything needed to execute the test: metadata,
-context, policies, hooks, fixtures, and middleware. Plugins can then configure that snapshot before execution.
-
-Every retry attempt receives a **fresh** `Config`, ensuring deterministic test behavior and clean fixture lifecycle.
-
-`Config` is the primary object passed to the test body and to all plugins, steps, hooks, and wrap functions.
+A `Config` holds the merged settings and runtime state for a single test attempt.
+Plugins, hooks, fixtures and the test body all work with that attempt's `Config`.
 
 ---
 
 ## 📑 Table of Contents
 
-- [Why Config exists](#why-config-exists)
-- [Attempt lifecycle](#attempt-lifecycle)
+- [Overview](#overview)
+- [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
 - [Native and decorated tests](#native-and-decorated-tests)
 - [Named operations vs lifecycle](#named-operations-vs-lifecycle)
-- [Example](#example)
-- [Local State](#local-state)
-- [How Config Is Built (Merging Model)](#how-config-is-built-merging-model)
+- [Local state](#local-state)
 
 ---
 
-## Why `Config` exists
+## Overview
 
-Axiom separates _declarative configuration_ from _runtime behavior_:
+- **Runner** — supplies shared infrastructure, defaults and resources.
+- **Case** — supplies the test definition, parameters and overrides.
+- **Config** — exposes the effective settings, active Go test, named operations and typed state.
+- **Retry** — each attempt gets a fresh config, fixture cache and local state.
 
-| Layer      | Purpose                                             |
-|------------|-----------------------------------------------------|
-| **Runner** | global, reusable infrastructure                     |
-| **Case**   | per-test declarative configuration                  |
-| **Config** | final merged runtime for a single execution attempt |
+### Why `Config` exists
 
-`Config` solves key problems:
+The test body reads one set of effective settings. A plugin can wrap test and step execution, a fixture
+can use the same context as the test, and hooks can prepare typed helpers for this attempt.
 
-- unified access to metadata, context, fixtures, retry policies, and hooks
-- deterministic retry (clean state for each attempt)
-- middleware-based extension model (test wraps, step wraps)
-- structured step execution
-- safe and typed resource access
+---
 
-Everything that happens **during** a test run flows through `Config`.
+## Example
 
-## Attempt lifecycle
+The runner defines a tag, a database fixture and a retry policy. The case supplies the ID used
+by the fixture and a request ID for the test.
 
-`RunCase` builds every Config with an `Attempt`: a `RunID` shared by all Configs of that invocation and a one-based
-`Number`. The planning Config, which resolves the case name and retry/parallel scheduling, has number zero. Every actual
-skip, run, or exclusion uses a fresh one-based attempt Config. `Decision` is fixed before the attempt is submitted. The
-Config keeps this prepared snapshot immutable, so its `Outcome` remains nil; terminal attempt sinks receive a separate
-value with the native outcome. Plugins use `cfg.Attempt` to correlate retries without relying on optional Case IDs or
-subtest names. A Config constructed outside `RunCase` has the zero `Attempt`.
+```go
+package example_test
 
-Each attempt runs inside runtime test middleware:
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/Nikita-Filonov/axiom"
+)
+
+func TestConfigExample(t *testing.T) {
+
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
+	runner := axiom.NewRunner(
+		axiom.WithRunnerMeta(
+			axiom.WithMetaTag("example"),
+		),
+		axiom.WithRunnerFixture("db", func(cfg *axiom.Config) (any, func(), error) {
+			db := "db-" + cfg.Case.ID
+			return db, func() { fmt.Println("cleanup:", db) }, nil
+		}),
+		axiom.WithRunnerRetry(
+			axiom.WithRetryTimes(2),
+			axiom.WithRetryDelay(100*time.Millisecond),
+		),
+	)
+
+	// -------------------------------------------------------------------------
+	// Case-level overrides
+	// -------------------------------------------------------------------------
+
+	c := axiom.NewCase(
+		axiom.WithCaseID("AUTH-001"),
+		axiom.WithCaseName("config demo"),
+		axiom.WithCaseContext(
+			axiom.WithContextData("request_id", "abc-123"),
+		),
+	)
+
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
+
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
+		fmt.Println("Meta tags:", cfg.Meta.Tags)
+
+		// Context values
+		reqID := axiom.MustContextValue[string](&cfg.Context, "request_id")
+		fmt.Println("RequestID:", reqID)
+
+		// Fixture access
+		db := axiom.GetFixture[string](cfg, "db")
+		fmt.Println("DB:", db)
+
+		// Step execution
+		cfg.Step("perform operation", func() {
+			fmt.Println("→ doing work")
+		})
+	})
+}
+```
+
+**Expected result**
+
+```text
+Meta tags: [example]
+RequestID: abc-123
+DB: db-AUTH-001
+→ doing work
+cleanup: db-AUTH-001
+```
+
+---
+
+## Configuration
+
+`Runner.RunCase` combines the settings below. Each field follows its own merge rules.
+
+### How `Config` is built (merging model)
+
+```text
+Runner.Meta     + Case.Meta     → Config.Meta
+Runner.Context  + Case.Context  → Config.Context
+Runner.Skip     + Case.Skip     → Config.Skip
+Runner.Runtime  + Case.Runtime  → Config.Runtime
+Runner.Retry    + Case.Retry    → Config.Retry
+Runner.Hooks    + Case.Hooks    → Config.Hooks
+Runner.Fixtures + Case.Fixtures → Config.Fixtures
+Runner.Parallel + Case.Parallel → Config.Parallel
+```
+
+`Config.Fixtures` inherits the merged [fixture policy](../policies#fixture-overrides).
+The fixture cache, cleanup list, and `Config.Local` start empty on every attempt.
+
+Axiom normalizes metadata, retry settings, contexts and fixtures before applying [plugins](../plugins).
+
+```text
+Merged Config → runner plugins → case plugins → prepared Config
+```
+
+The planning config and each attempt start from the declared case. Plugin changes to an earlier config
+do not become defaults for the next attempt.
+
+---
+
+## Lifecycle
+
+Use `cfg.Attempt.Number` to distinguish planning from a real attempt.
+
+### Attempt lifecycle
+
+| Phase                  | `cfg.Attempt`                                                                                     |
+|------------------------|---------------------------------------------------------------------------------------------------|
+| Outside `RunCase`      | Zero value.                                                                                       |
+| Planning               | Number `0`. Axiom resolves the name and retry and parallel settings.                              |
+| Run, skip or exclusion | One-based number. The decision is fixed before submission.                                        |
+| Completion             | `cfg.Attempt.Outcome` stays nil. [Attempt sinks](../execution) receive a separate terminal value. |
+
+Group retries by `cfg.Attempt.RunID`. It identifies one `RunCase` invocation even if the case has no ID or
+Go disambiguates duplicate names.
+
+A selected run enters the runtime wrappers in this order.
 
 ```text
 case.start
@@ -73,10 +177,10 @@ child subtests and testing.T.Cleanup callbacks
 ```
 
 A policy skip emits `case.skip`, builds TB decorators, and enters test wrappers. Their continuation calls native
-Skip without running hooks, the body, or fixture teardown.
+`Skip` without running hooks, the body, or fixture teardown.
 
 Fixture cleanup is therefore able to use `cfg.Log`, `cfg.Step`, `cfg.Teardown`, `cfg.Assert`, and `cfg.Artefact` while
-attempt-scoped plugins are still active. `cfg.Setup` and `cfg.Teardown` execute their functions immediately; automatic
+attempt-scoped plugins are still active. `cfg.Setup` and `cfg.Teardown` execute their functions immediately. Automatic
 end-of-attempt scheduling comes from the cleanup returned by a fixture.
 
 ---
@@ -93,8 +197,10 @@ cleanup. Before construction, `TB()` returns the native test without applying de
 returns nil. Reading `TB()` does not trigger initialization.
 
 `RootT`, `SubT`, and `T()` retain their native types and bypass decorators. `testing.TB` does not include `Run`,
-`Parallel`, or `Deadline`; use `cfg.T()` for these methods. See [TB decorators](../runtime#decorating-testingtb)
+`Parallel`, or `Deadline`. Use `cfg.T()` for these methods. See [TB decorators](../runtime#decorating-testingtb)
 for plugin examples, ordering, and concurrency rules.
+
+---
 
 ## Named operations vs lifecycle
 
@@ -113,114 +219,15 @@ that body, not after it.
 | Automatically clean up a per-attempt dependency after the body and `AfterTest` | [Fixture cleanup](../fixture)                   |
 
 You can call `cfg.Setup` inside a `BeforeTest` hook or `cfg.Teardown` inside an `AfterTest` hook or fixture cleanup
-when that work should also appear as a named operation in reports. The hook or fixture determines **when** it runs;
-the `Config` method supplies the name, events, and wrappers.
+when that work should also appear as a named operation in reports. The hook or fixture determines **when** it runs.
+The `Config` method supplies the name, events, and wrappers.
 
 ---
 
-## Example
-
-```go
-package example_test
-
-import (
-	"fmt"
-	"testing"
-	"time"
-
-	"github.com/Nikita-Filonov/axiom"
-)
-
-func TestConfigExample(t *testing.T) {
-
-	// ---------------------------------------------------------
-	// Global (Runner-level) configuration
-	// ---------------------------------------------------------
-
-	runner := axiom.NewRunner(
-		axiom.WithRunnerMeta(
-			axiom.WithMetaTag("example"),
-		),
-		axiom.WithRunnerFixture("db", func(cfg *axiom.Config) (any, func(), error) {
-			db := "db-" + cfg.Case.ID
-			return db, func() { fmt.Println("cleanup:", db) }, nil
-		}),
-		axiom.WithRunnerRetry(
-			axiom.WithRetryTimes(2),
-			axiom.WithRetryDelay(100*time.Millisecond),
-		),
-	)
-
-	// ---------------------------------------------------------
-	// Case configuration
-	// ---------------------------------------------------------
-
-	c := axiom.NewCase(
-		axiom.WithCaseName("config demo"),
-		axiom.WithCaseContext(
-			axiom.WithContextData("request_id", "abc-123"),
-		),
-	)
-
-	// ---------------------------------------------------------
-	// Test execution
-	// ---------------------------------------------------------
-
-	runner.RunCase(t, c, func(cfg *axiom.Config) {
-
-		fmt.Println("Meta tags:", cfg.Meta.Tags)
-
-		// Context values
-		reqID := axiom.MustContextValue[string](&cfg.Context, "request_id")
-		fmt.Println("RequestID:", reqID)
-
-		// Fixture access
-		db := axiom.GetFixture[string](cfg, "db")
-		fmt.Println("DB:", db)
-
-		// Step execution
-		cfg.Step("perform operation", func() {
-			fmt.Println("→ doing work")
-		})
-	})
-}
-
-```
-
----
-
-## Local State
+## Local state
 
 `Config` also owns `Local`: a small per-attempt typed store for runtime helpers and temporary state prepared during test
 execution.
 
 Use [`Local`](../local) for low-level typed values. Use [`Toolset`](../toolset) when a group of helpers should be built
 in `BeforeTest` and consumed through `ConfigWithTools.Tools` inside the test body.
-
----
-
-## How `Config` Is Built (Merging Model)
-
-`Config` is constructed inside `Runner.RunCase`:
-
-```text
-Runner.Meta     + Case.Meta     → Config.Meta
-Runner.Context  + Case.Context  → Config.Context
-Runner.Retry    + Case.Retry    → Config.Retry
-Runner.Hooks    + Case.Hooks    → Config.Hooks
-Runner.Fixtures + Case.Fixtures → Config.Fixtures
-Runner.Parallel + Case.Parallel → Config.Parallel
-```
-
-`Config.Fixtures` inherits the merged [fixture policy](../policies#fixture-overrides).
-The fixture cache, cleanup list, and `Config.Local` start empty on every attempt.
-
-For execution, Axiom first builds a Config used to resolve the Case name and execution policy:
-
-```text
-Config → Plugin1 → Plugin2 → ...
-```
-
-Each concrete attempt then starts from a fresh copy of the declared Case, builds its own `Config`, and applies the same
-plugin pipeline before running. Plugin mutations from the policy Config or an earlier attempt are never reused as input
-for the next attempt.

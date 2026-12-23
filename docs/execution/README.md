@@ -1,26 +1,189 @@
 # 📘 Execution
 
-Axiom keeps the public `Runner` / `Case` / `Config` API on top of Go's ordinary `testing.T`.
-The private `internal/execution` engine owns native subtests, retries, parallel scheduling, skip gates, and terminal
-observation.
+`RunCase` resolves the case settings and delegates scheduling to Go's native testing framework.
+Use the decision to tell why a case ran or was omitted and the terminal outcome to see how it finished.
 
-This page describes the contract between those layers and the extension points available to plugins.
+---
 
 ## 📑 Table of Contents
 
-- [The model at a glance](#the-model-at-a-glance)
-- [Why there are three decisions](#why-there-are-three-decisions)
-- [Run, Skip, and Exclude](#run-skip-and-exclude)
-- [What executes](#what-executes)
+- [Overview](#overview)
+- [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
 - [Events and terminal attempts](#events-and-terminal-attempts)
 - [Retries and parallel tests](#retries-and-parallel-tests)
 - [Plugin patterns](#plugin-patterns)
 - [Engine boundary](#engine-boundary)
 - [Migration checklist](#migration-checklist)
+- [Related documentation](#related-documentation)
 
-## The model at a glance
+---
 
-One `RunCase` invocation has one identity and may prepare several Configs:
+## Overview
+
+- **Runner** — starts a run with a unique `RunID` and builds the planning config.
+- **Case** — contributes the name, scheduling settings and selection rules.
+- **Config** — holds the prepared `Attempt`. Its `Outcome` stays nil throughout execution.
+- **Attempt sink** — receives a separate terminal value after completion or selection.
+
+> **A returned test body does not establish success.** Native child tests and cleanup callbacks
+> can still fail. Read the final status from [an attempt sink](#observe-final-attempts).
+
+---
+
+## Example
+
+One sequential case registers a native cleanup. The body reads the prepared attempt.
+The runner's sink receives the final outcome after the cleanup runs.
+
+```go
+package example_test
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/Nikita-Filonov/axiom"
+)
+
+func TestExecutionExample(t *testing.T) {
+
+	// Only this sequential case writes the result.
+	var result axiom.Attempt
+
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
+	runner := axiom.NewRunner(
+		axiom.WithRunnerRuntime(
+			axiom.WithRuntimeAttemptSink(func(attempt axiom.Attempt) {
+				result = attempt
+			}),
+		),
+	)
+
+	c := axiom.NewCase(axiom.WithCaseName("create user"))
+
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
+
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
+		fmt.Println("attempt:", cfg.Attempt.Number)
+		fmt.Println("outcome available:", cfg.Attempt.Outcome != nil)
+
+		cfg.T().Cleanup(func() {
+			fmt.Println("native cleanup")
+		})
+	})
+
+	// Go may deselect the subtest with -run.
+	if result.Outcome != nil {
+		fmt.Println("final status:", result.Outcome.Status)
+	}
+}
+```
+
+**Expected result**
+
+```text
+attempt: 1
+outcome available: false
+native cleanup
+final status: passed
+```
+
+With [parallel execution](#retries-and-parallel-tests), delivery can happen after `RunCase` returns.
+Use a concurrency-safe collector for shared results.
+
+---
+
+## Configuration
+
+A [filter](#filtering-plugin) controls selection. [Skip](../skip) applies to cases that remain selected.
+
+### Why there are three decisions
+
+Suppose a run selects only cases from the `smoke` suite.
+
+| Case                                                  | Decision          | Report result                      |
+|-------------------------------------------------------|-------------------|------------------------------------|
+| case assigned to another suite                        | `DecisionExclude` | absent                             |
+| selected case explicitly disabled with `WithCaseSkip` | `DecisionSkip`    | skipped                            |
+| selected runnable case                                | `DecisionRun`     | passed, failed, or runtime-skipped |
+
+Use `Decision.Kind` in integrations. Reasons such as `dependency unavailable` and `suite does not match`
+are diagnostic messages for people.
+
+### Run, skip, and exclude
+
+A `Decision` is an instruction resolved before submission to the engine. It is not the test result.
+
+| Decision          | TestWrap | Hooks and body | Terminal `Outcome`         | Typical use                                  |
+|-------------------|----------|----------------|----------------------------|----------------------------------------------|
+| `DecisionRun`     | Yes      | Yes            | passed, failed, or skipped | ordinary selected test                       |
+| `DecisionSkip`    | Yes      | No             | normally skipped           | selected test with unavailable functionality |
+| `DecisionExclude` | No       | No             | nil                        | tag, environment, or inventory filter        |
+
+#### Declarative skip
+
+Use `Skip` when the case was selected and should appear in reports as skipped.
+
+```go
+testCase := axiom.NewCase(
+	axiom.WithCaseName("temporarily unavailable"),
+	axiom.WithCaseSkip(
+		axiom.SkipBecause("dependency unavailable"),
+	),
+)
+```
+
+Runner-level skip is inherited. A Case can replace it or explicitly disable it with `WithSkipDisabled()`.
+
+#### Filter exclusion
+
+A filtering plugin excludes a case during installation.
+
+```go
+func SuiteFilter(suite string) axiom.Plugin {
+	return func(cfg *axiom.Config) {
+		if cfg.Meta.Labels["suite"] != suite {
+			cfg.Attempt.Exclude("suite does not match")
+		}
+	}
+}
+```
+
+The first exclusion wins, including an empty reason. Exclusion takes precedence over merged Skip, so
+`WithSkipDisabled()` cannot undo a filter decision.
+
+Reasons are diagnostic text. Consumers distinguish decisions through `Decision.Kind`, never by comparing reason
+strings.
+
+#### Runtime skip
+
+Given a runner, case and `serviceUnavailable` check, the body can skip an attempt already in progress.
+
+```go
+runner.RunCase(t, testCase, func(cfg *axiom.Config) {
+	if serviceUnavailable() {
+		cfg.T().Skip("service unavailable")
+	}
+})
+```
+
+Execution has already entered `DecisionRun`. Deferred `AfterTest`, fixture teardown, wrapper defers, and native cleanup
+still unwind. The terminal outcome is skipped unless the native test also failed. Failure takes precedence.
+
+---
+
+## Lifecycle
+
+One `RunCase` invocation has one identity and may prepare several `Config` values.
+
+### The model at a glance
 
 ```text
 RunCase
@@ -36,95 +199,17 @@ RunCase
 `RunID` is shared by the planning Config and every retry. Each actual attempt has a fresh Config, Local state,
 fixture cache, plugin installation, and one-based `Number`.
 
-The prepared value and terminal value are deliberately separate:
-
-```go
-// Available to plugins, wrappers, hooks, and the body.
-cfg.Attempt // RunID + Number + Decision; Outcome is nil
-
-// Delivered later to AttemptSink.
-attempt // Same identity and Decision; terminal Outcome may be populated
-```
+| Value                  | Available to                          | Outcome                                                               |
+|------------------------|---------------------------------------|-----------------------------------------------------------------------|
+| Prepared `cfg.Attempt` | Plugins, wrappers, hooks and the body | Always nil.                                                           |
+| Terminal `Attempt`     | Attempt sinks                         | Set for a completed native test. Nil for an exclusion or deselection. |
 
 `cfg.Attempt` is not rewritten at completion. This matters for wrappers such as `testtimeout`, whose body goroutine
 may continue reading its Config after the native test has already finished.
 
-## Why there are three decisions
+### What executes
 
-Suppose a run selects only cases from the `smoke` suite:
-
-| Case                                                  | Decision          | Report result                      |
-|-------------------------------------------------------|-------------------|------------------------------------|
-| case assigned to another suite                        | `DecisionExclude` | absent                             |
-| selected case explicitly disabled with `WithCaseSkip` | `DecisionSkip`    | skipped                            |
-| selected runnable case                                | `DecisionRun`     | passed, failed, or runtime-skipped |
-
-The distinction is semantic, not textual. `"dependency unavailable"` and `"suite does not match"` are messages for
-humans; integrations branch on `Decision.Kind`.
-
-## Run, Skip, and Exclude
-
-A `Decision` is an instruction resolved before submission to the engine. It is not the test result.
-
-| Decision          | TestWrap | Hooks and body | Terminal `Outcome`         | Typical use                                  |
-|-------------------|----------|----------------|----------------------------|----------------------------------------------|
-| `DecisionRun`     | Yes      | Yes            | passed, failed, or skipped | ordinary selected test                       |
-| `DecisionSkip`    | Yes      | No             | normally skipped           | selected test with unavailable functionality |
-| `DecisionExclude` | No       | No             | nil                        | tag, environment, or inventory filter        |
-
-### Declarative skip
-
-Use `Skip` when the case was selected and should appear in reports as skipped:
-
-```go
-testCase := axiom.NewCase(
-    axiom.WithCaseName("temporarily unavailable"),
-    axiom.WithCaseSkip(
-        axiom.SkipBecause("dependency unavailable"),
-    ),
-)
-```
-
-Runner-level skip is inherited. A Case can replace it or explicitly disable it with `WithSkipDisabled()`.
-
-### Filter exclusion
-
-A filtering plugin excludes a case during installation:
-
-```go
-func SuiteFilter(suite string) axiom.Plugin {
-    return func(cfg *axiom.Config) {
-        if cfg.Meta.Labels["suite"] != suite {
-            cfg.Attempt.Exclude("suite does not match")
-        }
-    }
-}
-```
-
-The first exclusion wins, including an empty reason. Exclusion takes precedence over merged Skip, so
-`WithSkipDisabled()` cannot undo a filter decision.
-
-Reasons are diagnostic text. Consumers distinguish decisions through `Decision.Kind`, never by comparing reason
-strings.
-
-### Runtime skip
-
-A call from an executing hook or body is different:
-
-```go
-runner.RunCase(t, testCase, func(cfg *axiom.Config) {
-    if serviceUnavailable() {
-        cfg.T().Skip("service unavailable")
-    }
-})
-```
-
-Execution has already entered `DecisionRun`. Deferred `AfterTest`, fixture teardown, wrapper defers, and native cleanup
-still unwind. The terminal outcome is skipped unless the native test also failed; failure takes precedence.
-
-## What executes
-
-### Ordinary run
+#### Ordinary run
 
 ```text
 case.start
@@ -142,9 +227,9 @@ terminal Attempt → AttemptSink
 `case.finish` closes Axiom's executable callback scope. It is not proof that child tests or native cleanup have
 finished, and it does not contain the final status.
 
-A normal callback return also does not imply success: the callback may have called `t.Error` or a child may fail later.
+A normal callback return also does not imply success. The callback may have called `t.Error` or a child may fail later.
 
-### Declarative skip
+#### Declarative skip
 
 ```text
 case.skip
@@ -159,7 +244,7 @@ terminal Attempt { DecisionSkip, Outcome: skipped }
 register their own cleanup. Execution-only wrappers should forward directly to `next` without starting workers,
 timers, fixture setup, or leak detection.
 
-### Exclusion
+#### Exclusion
 
 ```text
 native Go subtest is created
@@ -171,13 +256,13 @@ case.excluded
 terminal Attempt { DecisionExclude, Outcome: nil }
 ```
 
-`case.excluded` is emitted after the native subtest ends. Its T is already finished, so observers must not register
+`case.excluded` is emitted after the native subtest ends. Its `*testing.T` is already finished, so observers must not register
 cleanup on it.
 
-A native `go test -run` deselection also produces no outcome. It retains the submitted Decision because the Go filter,
-not Axiom policy, omitted the callback.
+A native `go test -run` deselection also produces no outcome. It retains the submitted decision
+because Go omitted the callback.
 
-### Panic and cleanup rules
+#### Panic and cleanup rules
 
 - Panics in `BeforeTest`, the body, or a TestWrap are converted into a native test failure.
 - Panics in `AfterTest` or fixture teardown propagate. The [cleanup policy](../policies#cleanup-panics)
@@ -188,56 +273,60 @@ not Axiom policy, omitted the callback.
 - A sibling cleanup panic may start parent cleanup while another parallel attempt still has an active body,
   child subtest, or native cleanup. That unfinished attempt receives no terminal result.
 
+---
+
 ## Events and terminal attempts
 
-Raw events and attempt sinks answer different questions:
+Raw events and attempt sinks answer different questions.
 
 | API                      | Answers                                      | Final status?       |
 |--------------------------|----------------------------------------------|---------------------|
 | `WithRuntimeEventSink`   | What lifecycle fact happened?                | No                  |
 | `WithRuntimeAttemptSink` | How did this attempt finish or get selected? | Yes, when delivered |
 
-The main case events are:
+The main case events are listed below.
 
 | Event           | Meaning                                              |
 |-----------------|------------------------------------------------------|
 | `case.start`    | selected Run attempt entered execution               |
-| `case.finish`   | executable callbacks unwound; native work may remain |
+| `case.finish`   | executable callbacks unwound. Native work may remain |
 | `case.panic`    | engine recovered a callback panic                    |
 | `case.skip`     | selected declarative skip, emitted before TestWrap   |
 | `case.excluded` | filter exclusion completed without a test outcome    |
 
 ### Observe final attempts
 
+A reporter can ignore exclusions and native deselections before recording a result.
+
 ```go
 func AttemptReporter(report func(axiom.Attempt)) axiom.Plugin {
-    return func(cfg *axiom.Config) {
-        cfg.Runtime.EmitAttemptSink(func(attempt axiom.Attempt) {
-            switch attempt.Decision.Kind {
-            case axiom.DecisionExclude:
-                // Filtered: intentionally absent from test-result totals.
-                return
-            }
+	return func(cfg *axiom.Config) {
+		cfg.Runtime.EmitAttemptSink(func(attempt axiom.Attempt) {
+			switch attempt.Decision.Kind {
+			case axiom.DecisionExclude:
+				// Filtered: intentionally absent from test-result totals.
+				return
+			}
 
-            if attempt.Outcome == nil {
-                // Native deselection has no Go outcome.
-                return
-            }
+			if attempt.Outcome == nil {
+				// Native deselection has no Go outcome.
+				return
+			}
 
-            report(attempt)
-        })
-    }
+			report(attempt)
+		})
+	}
 }
 ```
 
-A delivered terminal Attempt contains:
+The terminal value uses the same `Attempt` type as `cfg.Attempt`.
 
 ```go
 type Attempt struct {
-    RunID    string
-    Number   int
-    Outcome  *AttemptOutcome
-    Decision Decision
+	RunID    string
+	Number   int
+	Outcome  *AttemptOutcome
+	Decision Decision
 }
 ```
 
@@ -247,12 +336,12 @@ wait for a safe parent delivery boundary.
 ### Delivery rules
 
 - `Complete(Result)` and public attempt sinks receive at most one terminal value per attempt.
-- Normal completion delivers one value; fatal process termination may deliver none.
+- Normal completion delivers one value. Fatal process termination may deliver none.
 - A sequential attempt normally delivers after its own `t.Run` completes.
 - A parallel attempt may deliver later from a safe parent boundary, after `RunCase` has returned.
 - There is no global ordering between parallel attempts.
 - Sinks run in registration order for one result and must be concurrency-safe.
-- Sinks are observational: do not call test actions, `FailNow`, `SkipNow`, or register cleanup.
+- Sinks are observational. Do not call test actions, `FailNow`, `SkipNow`, or register cleanup.
 - Treat the Attempt and its Outcome as read-only.
 - A timeout wrapper may leave its body goroutine running after terminal delivery. That goroutine keeps the immutable
   prepared `cfg.Attempt` and never observes the terminal Outcome through Config.
@@ -261,9 +350,11 @@ Incremental reporters should not postpone all persistence until the terminal sin
 delivery. JUnit and teststats therefore keep provisional cleanup-time records and reconcile them from the terminal
 Attempt when it arrives.
 
+---
+
 ## Retries and parallel tests
 
-A retry is started only when all of these are true:
+A retry starts only when all four conditions hold.
 
 ```text
 Decision == Run
@@ -275,11 +366,11 @@ attempt number < MaxAttempts
 Skips, exclusions, native deselections, passed attempts, and pending parallel attempts do not retry. A failed attempt
 still makes the overall Go test fail even if a later retry passes.
 
-Preparation is lazy: attempt 2 is not built until attempt 1 has completed and needs a retry.
+Preparation is lazy. Attempt 2 is not built until attempt 1 has completed and needs a retry.
 
 ### Parallel retry layout
 
-Parallel retries use one native parallel container and sequential attempts inside it:
+Parallel retries use one native parallel container and sequential attempts inside it.
 
 ```text
 parallel case container
@@ -298,19 +389,23 @@ parent open and does not start another retry.
 A native `-run` filter may omit the entire parallel container. In that case no attempt is submitted and no attempt
 sink fires.
 
+---
+
 ## Plugin patterns
+
+Plugins can filter cases during installation or wrap the selected attempts during execution.
 
 ### Filtering plugin
 
-Use Exclude, not Skip, for selection:
+Use `Exclude` for selection. This plugin uses `slices.Contains` from the standard library.
 
 ```go
 func RequiredTag(tag string) axiom.Plugin {
-    return func(cfg *axiom.Config) {
-        if !slices.Contains(cfg.Meta.Tags, tag) {
-            cfg.Attempt.Exclude("required tag is absent")
-        }
-    }
+	return func(cfg *axiom.Config) {
+		if !slices.Contains(cfg.Meta.Tags, tag) {
+			cfg.Attempt.Exclude("required tag is absent")
+		}
+	}
 }
 ```
 
@@ -318,20 +413,20 @@ This keeps filtered cases out of Allure, JUnit, and teststats without parsing re
 
 ### Reporting wrapper
 
-A reporting wrapper may surround Run and Skip:
+A reporting wrapper may surround both `DecisionRun` and `DecisionSkip`.
 
 ```go
 func LogReportingScope() axiom.Plugin {
-    return func(cfg *axiom.Config) {
-        cfg.Runtime.EmitTestWrap(func(next axiom.TestAction) axiom.TestAction {
-            return func(current *axiom.Config) {
-                current.T().Log("report: start")
-                defer current.T().Log("report: finish")
+	return func(cfg *axiom.Config) {
+		cfg.Runtime.EmitTestWrap(func(next axiom.TestAction) axiom.TestAction {
+			return func(current *axiom.Config) {
+				current.T().Log("report: start")
+				defer current.T().Log("report: finish")
 
-                next(current)
-            }
-        })
-    }
+				next(current)
+			}
+		})
+	}
 }
 ```
 
@@ -339,25 +434,25 @@ For `DecisionSkip`, `next` calls native `t.Skip`. Defers and wrapper-owned nativ
 
 ### Execution-only wrapper
 
-Instrumentation that starts work must bypass non-Run decisions:
+Instrumentation that starts work must bypass skip and exclusion decisions.
 
 ```go
 func WorkerScope() axiom.Plugin {
-    return func(cfg *axiom.Config) {
-        cfg.Runtime.EmitTestWrap(func(next axiom.TestAction) axiom.TestAction {
-            return func(current *axiom.Config) {
-                if current.Attempt.Decision.Kind != axiom.DecisionRun {
-                    next(current)
-                    return
-                }
+	return func(cfg *axiom.Config) {
+		cfg.Runtime.EmitTestWrap(func(next axiom.TestAction) axiom.TestAction {
+			return func(current *axiom.Config) {
+				if current.Attempt.Decision.Kind != axiom.DecisionRun {
+					next(current)
+					return
+				}
 
-                current.T().Log("worker: start")
-                defer current.T().Log("worker: stop")
+				current.T().Log("worker: start")
+				defer current.T().Log("worker: stop")
 
-                next(current)
-            }
-        })
-    }
+				next(current)
+			}
+		})
+	}
 }
 ```
 
@@ -371,65 +466,68 @@ func WorkerScope() axiom.Plugin {
 - Runner plugins run before Case plugins.
 - `Attempt.Exclude` is the only supported decision mutation during installation.
 - After installation, `cfg.Attempt` is the immutable prepared snapshot.
-- A plugin that directly replaces policies such as `cfg.Retry` must preserve their documented invariants; Axiom does
+- A plugin that directly replaces policies such as `cfg.Retry` must preserve their documented invariants. Axiom does
   not silently normalize plugin mutations afterward.
+
+---
 
 ## Engine boundary
 
-`internal/execution` behaves like a standalone library. It imports only the standard library and knows nothing about
-Runner, Case, Config, fixtures, or plugins.
-
-The only root-package entry is:
+The private `internal/execution` engine owns native subtests, retries, parallel scheduling, skip gates
+and terminal observation. It imports only the standard library. The root package adapts `Runner`, `Case`,
+`Config`, fixtures and plugins through one entry point.
 
 ```go
 execution.Run(parent, plan)
 ```
 
 `Plan` owns scheduling parameters and a lazy `Prepare(PrepareContext) Spec` callback. A `Spec` is the flat contract of
-one attempt:
+one attempt.
 
 ```go
 type Spec struct {
-    Name     string
-    Decision Decision
-    Parallel bool
+	Name     string
+	Decision Decision
+	Parallel bool
 
-    Bind func(*testing.T)
+	Bind func(*testing.T)
 
-    Around func(func())
+	Around func(func())
 
-    Before  func()
-    Body    func()
-    After   func()
-    Release func()
+	Before  func()
+	Body    func()
+	After   func()
+	Release func()
 
-    Observe  func(Event)
-    Complete func(Result)
+	Observe  func(Event)
+	Complete func(Result)
 }
 ```
 
 `Observe` carries non-terminal engine facts. `Complete` carries at most one terminal Result after confirmed native
 completion or selection.
 
-| File                               | Responsibility                                    |
-|------------------------------------|---------------------------------------------------|
-| `execution.go`                     | adapt Axiom Configs, events, and terminal results |
-| `internal/execution/plan.go`       | scheduling and lazy preparation contract          |
-| `internal/execution/spec.go`       | callbacks for one immutable attempt               |
-| `internal/execution/decision.go`   | Run, Skip, and Exclude instructions               |
-| `internal/execution/run.go`        | parallel container and retry loop                 |
-| `internal/execution/attempt.go`    | native subtest, callback gate, and unwinding      |
-| `internal/execution/completion.go` | confirmed completion and retry eligibility        |
-| `internal/execution/event.go`      | non-terminal lifecycle facts                      |
-| `internal/execution/result.go`     | terminal selection/result contract                |
-| `internal/execution/outcome.go`    | native status and timing                          |
+| File                                                                         | Responsibility                                    |
+|------------------------------------------------------------------------------|---------------------------------------------------|
+| [`execution.go`](../../execution.go)                                         | adapt Axiom Configs, events, and terminal results |
+| [`internal/execution/plan.go`](../../internal/execution/plan.go)             | scheduling and lazy preparation contract          |
+| [`internal/execution/spec.go`](../../internal/execution/spec.go)             | callbacks for one immutable attempt               |
+| [`internal/execution/decision.go`](../../internal/execution/decision.go)     | Run, Skip, and Exclude instructions               |
+| [`internal/execution/run.go`](../../internal/execution/run.go)               | parallel container and retry loop                 |
+| [`internal/execution/attempt.go`](../../internal/execution/attempt.go)       | native subtest, callback gate, and unwinding      |
+| [`internal/execution/completion.go`](../../internal/execution/completion.go) | confirmed completion and retry eligibility        |
+| [`internal/execution/event.go`](../../internal/execution/event.go)           | non-terminal lifecycle facts                      |
+| [`internal/execution/result.go`](../../internal/execution/result.go)         | terminal selection/result contract                |
+| [`internal/execution/outcome.go`](../../internal/execution/outcome.go)       | native status and timing                          |
 
 The engine does not replace `testing.T`, intercept its methods, recover arbitrary goroutine panics, or cancel
 wrapper-owned goroutines.
 
+---
+
 ## Migration checklist
 
-For plugins written against the previous lifecycle:
+Check these points when updating a plugin written against the previous lifecycle.
 
 - Replace filtering assignments to `cfg.Skip` with `cfg.Attempt.Exclude(reason)`.
 - Keep explicit feature disabling on `Skip`.
@@ -438,12 +536,14 @@ For plugins written against the previous lifecycle:
 - Expect TestWrap to run for declarative Skip.
 - Bypass execution-only instrumentation when `Decision.Kind != DecisionRun`.
 - Remove separate `case.skip` result-creation workarounds that now duplicate reporting wrappers.
-- Read final status from the Attempt passed to an attempt sink, not from `cfg.Attempt.Outcome`.
+- Read final status from the Attempt passed to an attempt sink. `cfg.Attempt.Outcome` stays nil.
 - Do not register cleanup from `case.excluded` or an attempt sink.
 - Do not assume Skip uses the planning Config or attempt number zero.
 - Keep provisional persistence when a process crash must not erase earlier completed work.
 
 Core and affected plugin modules should be released together because these are intentional lifecycle changes.
+
+---
 
 ## Related documentation
 
@@ -452,4 +552,3 @@ Core and affected plugin modules should be released together because these are i
 - [Runtime](../runtime) — wrappers and sinks.
 - [Events](../events) — raw lifecycle facts.
 - [Plugins](../plugins) — plugin installation and state ownership.
-

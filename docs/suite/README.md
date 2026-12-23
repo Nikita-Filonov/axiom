@@ -1,47 +1,40 @@
 # 📘 Suite
 
-`Suite` is an optional execution boundary for grouping related Axiom cases under a single `Runner`.
-
-A suite does not replace `Runner`, `Case`, or Go's native `testing` package. It only defines where a related group of
-tests starts and finishes. The `Runner` still owns execution configuration, resources, fixtures, metadata, context,
-runtime wrappers, plugins, retry policy, hooks, and reporting behavior.
-
-A regular Axiom test can still be written as a plain Go test:
-
-```go
-func TestUserCanLogin(t *testing.T) {
-	c := axiom.NewCase(axiom.WithCaseName("user can log in"))
-
-	runner.RunCase(t, c, func(cfg *axiom.Config) {
-		cfg.Step("login", func() {
-			// test body
-		})
-	})
-}
-```
-
-Use `Suite` when several related cases should be executed as one logical group with one shared runner boundary.
-
-This model enables:
-
-* grouping related cases without replacing native Go tests
-* sharing one `Runner` configuration across registered suite tests
-* runner-scoped resources shared by all cases in the suite
-* case-attempt fixtures for each individual case execution
-* consistent metadata, context, retry policy, plugins, and runtime wrappers
-* true runner-level start/finish lifecycle around the whole group
+A `Suite` groups related cases under a shared [Runner](../runner) and a single top-level Go test.
+Register the methods to execute and let each method run ordinary Axiom cases.
 
 ---
 
 ## 📑 Table of Contents
 
-- [Minimal Example](#minimal-example)
-- [Parallel Suite Tests](#parallel-suite-tests)
-- [Complete Example](#complete-example)
+- [Overview](#overview)
+- [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
+- [Parallel suite tests](#parallel-suite-tests)
+- [Complete example](#complete-example)
 
 ---
 
-## Minimal Example
+## Overview
+
+- **Default** — `NewSuite` uses one suite instance and runs registered tests sequentially.
+- **Runner** — owns shared resources, metadata, context, hooks, plugins, scheduling and reporting.
+- **Suite** — registers related tests and keeps the runner alive until they finish.
+- **Case** — `s.RunCase` executes a case with fresh fixtures and a [Config](../config) per attempt.
+
+> **Only registered methods run.** Go discovers the top-level test. Axiom runs the methods passed to
+> `suite.Test` in registration order unless you opt into [parallel suite tests](#parallel-suite-tests).
+
+---
+
+## Example
+
+The users suite registers two methods on one runner. Each method executes one case.
+
+### Minimal example
+
+Embed `axiom.Suite` and register both methods before calling `suite.Run`.
 
 ```go
 package example_test
@@ -54,19 +47,34 @@ import (
 
 var UsersRunner = axiom.NewRunner()
 
-type UsersSuite struct { axiom.Suite }
+type UsersSuite struct{ axiom.Suite }
 
 func TestUsersSuite(t *testing.T) {
+
+	// -------------------------------------------------------------------------
+	// Shared runner and suite
+	// -------------------------------------------------------------------------
+
 	suite := axiom.NewSuite(t, new(UsersSuite), axiom.WithSuiteConfigRunner(UsersRunner))
+
+	// -------------------------------------------------------------------------
+	// Test registration
+	// -------------------------------------------------------------------------
+
 	suite.Test("user can log in", (*UsersSuite).UserCanLogin)
 	suite.Test("admin can block user", (*UsersSuite).AdminCanBlockUser)
+
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
+
 	suite.Run()
 }
 
 func (s *UsersSuite) UserCanLogin() {
 	s.RunCase(axiom.NewCase(axiom.WithCaseName("user can log in")), func(cfg *axiom.Config) {
 		cfg.Step("login", func() {
-			// test body
+			cfg.T().Log("logged in")
 		})
 	})
 }
@@ -74,23 +82,37 @@ func (s *UsersSuite) UserCanLogin() {
 func (s *UsersSuite) AdminCanBlockUser() {
 	s.RunCase(axiom.NewCase(axiom.WithCaseName("admin can block user")), func(cfg *axiom.Config) {
 		cfg.Step("block user", func() {
-			// test body
+			cfg.T().Log("blocked user")
 		})
 	})
 }
 ```
 
-The only Go test discovered by `go test` is the top-level `TestUsersSuite`. Suite tests are registered explicitly with
-`suite.Test(...)`; Axiom does not discover receiver methods by name.
+**Expected result**
 
-Suite methods do not need a `Test` prefix. They become executable suite tests only when they are registered:
+```text
+TestUsersSuite
+  user can log in
+    user can log in
+  admin can block user
+    admin can block user
+```
+
+The outer name comes from `suite.Test` and the inner name from `WithCaseName`. Go replaces spaces
+with underscores in the subtest paths.
+
+---
+
+## Configuration
+
+Suite methods do not need a `Test` prefix. They become executable suite tests only when they are registered.
 
 ```go
 suite.Test("user can log in", (*UsersSuite).UserCanLogin)
 ```
 
 `NewSuite` accepts any non-nil pointer to a struct implementing `axiom.TestingSuite`. Embedding `axiom.Suite`, directly
-or through another embedded struct, is the only way to provide that contract:
+or through another embedded struct, is the only way to provide that contract.
 
 ```go
 type BaseSuite struct {
@@ -102,19 +124,19 @@ type UsersSuite struct {
 }
 ```
 
-`SuiteConfig` controls suite-level configuration. If no runner is provided, Axiom creates a default runner:
+`SuiteConfig` controls suite-level configuration. If no runner is provided, Axiom creates a default runner.
 
 ```go
 suite := axiom.NewSuite(t, new(UsersSuite))
 ```
 
-Use `WithSuiteConfigRunner` when the suite should run through a shared runner:
+Use `WithSuiteConfigRunner` when the suite should run through a shared runner.
 
 ```go
 suite := axiom.NewSuite(t, new(UsersSuite), axiom.WithSuiteConfigRunner(UsersRunner))
 ```
 
-Use `WithSuiteTestRunner` when one registered suite test should run through a different runner:
+Use `WithSuiteTestRunner` when one registered suite test should run through a different runner.
 
 ```go
 suite.Test(
@@ -125,7 +147,7 @@ suite.Test(
 ```
 
 The test runner replaces the suite runner for that registered suite test. If it should include the suite runner behavior,
-compose it explicitly:
+compose it explicitly.
 
 ```go
 var LoginRunner = UsersRunner.Join(
@@ -135,16 +157,60 @@ var LoginRunner = UsersRunner.Join(
 )
 ```
 
-## Parallel Suite Tests
+### Registration rules
 
-Parallel suite tests are explicit by design.
+- test names passed to `suite.Test` must be non-empty
+- test names must be unique within a suite
+- test actions must be non-nil
+- register all tests before calling `suite.Run`
+- call `suite.Run` once per bound suite
+
+---
+
+## Lifecycle
+
+```text
+NewSuite
+  Runner BeforeAll
+    bound suite test
+      s.RunCase
+        Case execution
+    bound suite test
+      s.RunCase
+        Case execution
+  Runner AfterAll and resource cleanups
+```
+
+- The suite starts its runner once. A registered test can use its own runner with a separate lifecycle.
+- A method can call `s.RunCase` more than once. Each attempt runs its hooks and cleans up its fixtures.
+- The parent test waits for all subtests before `AfterAll` and resource cleanup.
+
+### A single case without a suite
+
+For one scenario, use a plain Go test and a runner directly.
+
+```go
+func TestUserCanLogin(t *testing.T) {
+	runner := axiom.NewRunner()
+	c := axiom.NewCase(axiom.WithCaseName("user can log in"))
+
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
+		cfg.Step("login", func() {
+			cfg.T().Log("logged in")
+		})
+	})
+}
+```
+
+---
+
+## Parallel suite tests
 
 `NewSuite(t, new(UsersSuite))` uses one suite instance and intentionally stays sequential. A shared suite instance has
-mutable runtime fields such as `SubT` and `Runner`, so Axiom does not try to make it parallel with hidden cloning,
-locking, or reflection tricks.
+mutable runtime fields such as `SubT` and `Runner`.
 
 Use `NewSuiteFactory` when registered suite tests should run in parallel. The factory creates a fresh suite instance for
-every registered test, so `SubT` and `Runner` belong to that test only:
+every registered test, so `SubT` and `Runner` belong to that test only.
 
 ```go
 suite := axiom.NewSuiteFactory(
@@ -161,7 +227,7 @@ suite.Test("admin can block user", (*UsersSuite).AdminCanBlockUser)
 suite.Run()
 ```
 
-Use `WithSuiteConfigParallel` to mark all registered suite tests as parallel:
+Use `WithSuiteConfigParallel` to mark all registered suite tests as parallel.
 
 ```go
 suite := axiom.NewSuiteFactory(
@@ -171,7 +237,7 @@ suite := axiom.NewSuiteFactory(
 )
 ```
 
-Use `WithSuiteTestParallel` to mark only one registered suite test as parallel:
+Use `WithSuiteTestParallel` to mark only one registered suite test as parallel.
 
 ```go
 suite.Test(
@@ -184,7 +250,7 @@ suite.Test(
 Parallel suite tests require `NewSuiteFactory`. If you pass `WithSuiteConfigParallel` or `WithSuiteTestParallel` to a
 shared-instance suite, Axiom panics early instead of running with unsafe shared state.
 
-The model is:
+**Instance ownership**
 
 ```text
 NewSuite
@@ -199,23 +265,23 @@ NewSuiteFactory
 `Config`, `Local`, fixtures, toolsets, retry attempts, and case hooks still belong to a concrete case attempt. Runner
 resources are shared through the runner and should be safe for the way you use them.
 
-Runner/Case parallelism remains separate from Suite method parallelism. If one registered Suite method calls `RunCase`
+[Runner and case parallelism](../parallel#suite-level-parallelism) remains separate from Suite method parallelism. If one registered Suite method calls `RunCase`
 multiple times, those parallel Cases may overlap. When such a Case also enables Retry, its Case wrapper is parallel but
 its retry attempts run sequentially.
 
-### Hooks And Parallel Suite Tests
+### Hooks and parallel suite tests
 
 Parallel suite tests do not introduce a second hook model. Hooks still belong to `Runner` and `Case`.
 
 `BeforeAll` and `AfterAll` are runner-level hooks. They run once per `Runner`, guarded by the runner lifecycle, even when
 multiple suite tests run in parallel. `AfterAll` is executed from Go's `testing.T.Cleanup`, after the top-level suite test
-finishes and all parallel subtests have completed; runner-owned cleanup happens afterwards.
+finishes and all parallel subtests have completed. Runner-owned cleanup happens afterwards.
 
 `BeforeTest` and `AfterTest` are case-attempt hooks. Case-attempt cleanup runs after `AfterTest`. If several suite tests
 or cases run in parallel, these hooks may run concurrently. Keep shared state in those hooks immutable, runner-scoped and
 concurrency-safe, or protected explicitly.
 
-When a registered suite test uses `WithSuiteTestRunner`, that runner has its own lifecycle:
+When a registered suite test uses `WithSuiteTestRunner`, that runner has its own lifecycle.
 
 ```go
 suite.Test(
@@ -228,20 +294,12 @@ suite.Test(
 If `LoginRunner` is a separate runner, its `BeforeAll` and `AfterAll` are separate from `UsersRunner`. If the test should
 inherit the suite runner behavior, compose the runner explicitly with `UsersRunner.Join(...)`.
 
-Rules:
-
-* test names passed to `suite.Test` must be non-empty
-* test names must be unique within a suite
-* test actions must be non-nil
-* register all tests before calling `suite.Run`
-* call `suite.Run` once per bound suite
-
 ---
 
-## Complete Example
+## Complete example
 
-The following example demonstrates a complete suite use case with a shared runner, runner-scoped resource, fixture,
-metadata, context, hooks, runtime wrappers, plugin, case-level overrides, and multiple registered suite tests.
+The same two methods now share an API client. Each attempt creates its own user. The runner supplies
+metadata, context, retry settings, hooks, wrappers and a timing plugin. Each case adds its own settings.
 
 ```go
 package example_test
@@ -268,7 +326,7 @@ func (c *APIClient) CreateUser(email string) string {
 }
 
 func (c *APIClient) Login(email string, password string) bool {
-	fmt.Println("login:", email, password)
+	fmt.Println("login:", email)
 	return true
 }
 
@@ -457,6 +515,7 @@ func TestUsersSuite(t *testing.T) {
 
 func (s *UsersSuite) UserCanLogin() {
 	c := axiom.NewCase(
+		axiom.WithCaseID("login"),
 		axiom.WithCaseName("user can log in"),
 
 		// Case metadata extends Runner metadata.
@@ -496,6 +555,7 @@ func (s *UsersSuite) UserCanLogin() {
 
 func (s *UsersSuite) AdminCanBlockUser() {
 	c := axiom.NewCase(
+		axiom.WithCaseID("block"),
 		axiom.WithCaseName("admin can block user"),
 
 		// This case belongs to the same suite and uses the same Runner,
@@ -527,39 +587,11 @@ func (s *UsersSuite) AdminCanBlockUser() {
 func (s *UsersSuite) helper() {}
 ```
 
-In this example, `UsersRunner` remains the central execution configuration. The suite only defines a boundary around a
-group of related registered tests.
+**Expected result**
 
-Axiom runs the methods explicitly registered with `Test`. Inside each suite method, `s.RunCase(...)` executes a
-normal Axiom `Case` through the suite runner.
-
-The resulting test structure is:
-
-```text
-TestUsersSuite
-  admin can block user
-    admin can block user
-  user can log in
-    user can log in
-```
-
-The execution model is:
-
-```text
-NewSuite
-  Runner BeforeAll
-    bound suite test
-      s.RunCase
-        Case execution
-    bound suite test
-      s.RunCase
-        Case execution
-  Runner AfterAll and resource cleanups
-```
-
-`Suite` is not a second runner and not a separate framework layer.
-
-It is an optional grouping boundary around normal Axiom cases:
+- `UserCanLogin` creates `login@example.test`. Its fixture cleans up after the login case.
+- `AdminCanBlockUser` creates `block@example.test` and blocks that user using the same API client.
+- Both cases pass on the first attempt. `AfterAll` prints `finish users suite` before `close api client`.
 
 ```text
 Runner = shared execution configuration

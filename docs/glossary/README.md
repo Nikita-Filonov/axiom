@@ -1,34 +1,43 @@
 # 📘 Glossary
 
-Core concepts used throughout Axiom. Each term is intentionally defined briefly. Detailed explanations live in dedicated
-documents ([/docs/case](./../../docs/case), [/docs/runner](./../../docs/runner), etc.).
+Start with [Runner](../runner) and [Case](../case) to see how a test is defined and run.
+The [documentation index](../README.md) lists all guides and examples.
 
 ---
 
-## Key Entities
+## Key entities
 
-| Concept      | Description                                                                                                                                                                         |
-|--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **Case**     | Declarative definition of a single test: name, metadata, fixtures, retry policy, parameters, plugins, and execution behavior.                                                       |
-| **Runner**   | Global test environment. Merges its configuration with a Case and executes it. Applies plugins, hooks, fixtures, retry logic, and parallelization settings.                         |
-| **Suite**    | Optional grouping layer for related test cases. Provides a shared execution boundary for suite-level lifecycle, including correct `BeforeAll` and `AfterAll` semantics.             |
-| **Config**   | Runtime object produced per test attempt. Represents merged Runner + Case configuration and provides access to fixtures, metadata, steps, hooks, plugins, context, and local state. |
-| **Plugin**   | Function that configures test execution by registering behavior in `Config` and its `Runtime` (wraps, hooks, sinks, filters, instrumentation).                                      |
-| **Package**  | `TestMain`-level lifecycle boundary. `axiom.RunPackage` binds one shared `Runner` to the whole test binary so `BeforeAll`, `AfterAll`, and resource cleanups fire once per package. |
-| **Fixture**  | Dependency created on first access and cached for one attempt. Each retry starts with a fresh fixture cache.                                                                        |
-| **Resource** | Lazily evaluated runner-scoped dependency. Created on first request, shared across all test cases and retries, and cleaned up automatically.                                        |
-| **Policies** | Rules that govern how Axiom cleans up fixtures and resources and what runners share when joined.                                                                                    |
-| **Cache**    | Standalone concurrent typed store with coordinated lazy creation. Shared by pointer, independent of test lifecycle, and does not own value cleanup.                                 |
-| **Meta**     | Test metadata: owner, tags, epic, feature, severity, labels, stories, layers. Used for filtering, reporting, organization, and CI integration.                                      |
-| **Retry**    | Configuration controlling how many times a test may re-run and the delay between attempts.                                                                                          |
-| **Skip**     | Declarative mechanism to mark tests as skipped (static or dynamic).                                                                                                                 |
-| **Hooks**    | Lifecycle callbacks: before/after test, subtest, or step. Used for logging, reporting, tracing, metrics, and instrumentation.                                                       |
-| **Step**     | A named operation inside a test. Steps participate in reporting and trigger step-level hooks and wrappers.                                                                          |
-| **Wraps**    | Middleware registered in `Runtime` that wraps test or step execution (`TestWrap` / `StepWrap`). Used by plugins for reporting, timing, retries, and instrumentation.                |
-| **Context**  | Structured contextual values scoped to Runner or Case. Useful for passing environment data, request IDs, or framework-level information.                                            |
-| **Local**    | Typed per-attempt store attached to `Config`. Used for runtime helpers and temporary state prepared by hooks and consumed by the test body.                                         |
-| **Toolset**  | Typed helper bundle built into `Local` and consumed through `Use` or `Action`. Useful for assertions, clients, trace helpers, and other case-attempt runtime tools.                 |
-| **Runtime**  | Execution runtime attached to `Config`. Acts as a behavior bus for test execution: wraps tests and steps, dispatches logs and artefacts, and connects plugins to execution flow.    |
-| **Event**    | Raw fact emitted by Axiom for lifecycle moments such as start, finish, failed setup, or panic. Consumers interpret and aggregate events themselves.                                 |
-| **Artefact** | Structured execution artifact (text, JSON, or bytes) emitted during a test. Consumed by runtime sinks for reporting, debugging, or persistence (e.g., Allure attachments).          |
-| **Log**      | Structured log event emitted during test execution with a severity level. Dispatched via runtime log sinks to external logging or reporting systems.                                |
+| Concept       | Description                                                                                                      |
+|---------------|------------------------------------------------------------------------------------------------------------------|
+| **Case**      | A test definition with a name, inputs, metadata, dependencies and execution settings.                            |
+| **Runner**    | The shared environment that combines its defaults with each case and executes it.                                |
+| **Suite**     | A group of explicitly registered tests sharing one parent test and runner lifecycle.                             |
+| **Config**    | The merged settings, active test and runtime state for one attempt.                                              |
+| **Plugin**    | A function that configures a run by changing settings or registering wrappers, filters and sinks.                |
+| **Package**   | A lifecycle boundary for tests sharing a runner across the whole Go test binary.                                 |
+| **Execution** | The process of selecting, scheduling, running and observing a case.                                              |
+| **Attempt**   | One numbered execution or selection of a case. Retries share the same run identity.                              |
+| **Decision**  | The instruction to run, skip or exclude an attempt before execution.                                             |
+| **Outcome**   | The final native test status and timing after child tests and cleanup finish.                                    |
+| **Fixture**   | A dependency created on first use, cached for one attempt and cleaned up after its test hooks.                   |
+| **Resource**  | A dependency created on first use, shared across cases and retries, and cleaned up when its runner finishes.     |
+| **Policies**  | Rules that govern how Axiom cleans up fixtures and resources and what runners share when joined.                 |
+| **Cache**     | A standalone concurrent store with typed keys and coordinated creation. Its owner handles cleanup.               |
+| **Meta**      | Descriptive information such as owner, tags, feature, severity and labels for grouping, filtering and reporting. |
+| **Params**    | Input data declared on a case and read by its test function.                                                     |
+| **Parallel**  | A setting that lets Go schedule a case alongside other parallel tests.                                           |
+| **Retry**     | The maximum number of attempts, including the first, and the delay between them.                                 |
+| **Skip**      | A static or conditional rule that marks a selected case as skipped.                                              |
+| **Hooks**     | Callbacks that run before or after a runner, attempt or step.                                                    |
+| **Operation** | A named step, setup or teardown call with optional values visible to its wrappers.                               |
+| **Step**      | A named action inside a test that triggers step hooks, wrappers and events.                                      |
+| **Wraps**     | Functions that surround actions or decorate the test interface for reporting and instrumentation.                |
+| **Context**   | Cancellation, deadlines and lightweight data such as the environment or request ID.                              |
+| **Local**     | A typed store for helpers and temporary state that belong to one attempt.                                        |
+| **Toolset**   | A typed bundle of helpers prepared for the current attempt and passed to the test body.                          |
+| **Runtime**   | The wrappers and sinks that connect test execution to instrumentation and reporting.                             |
+| **Sink**      | A callback that receives a value such as a log message, event or terminal attempt.                               |
+| **Event**     | A raw fact about a lifecycle transition, failure or emitted value.                                               |
+| **Artefact**  | Named output such as text, JSON or binary data that a reporter can save or attach.                               |
+| **Assert**    | A structured description of a check, including the expectation, observed value or error.                         |
+| **Log**       | A message with a severity level that sinks can filter, print or forward.                                         |

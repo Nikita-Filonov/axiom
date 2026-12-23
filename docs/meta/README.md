@@ -1,26 +1,34 @@
 # 📘 Meta
 
-`Meta` provides optional descriptive information for a test. Metadata is used for filtering, reporting,
-classification, grouping, and CI integration. It is purely declarative and can be applied at both `Runner` and `Case`
-level. `Case` metadata overrides `Runner` metadata when merged.
+`Meta` describes a test for reporting, filtering and grouping. Plugins can use the same metadata to
+select a subset of cases in CI or group the results by feature.
 
-Metadata includes:
+---
 
-- epic, feature, story
-- owner (person or team responsible for the test)
-- tags
-- severity
-- labels (key/value)
-- layer
+## 📑 Table of Contents
 
-A `Meta` object does not affect test execution logic. It is consumed by plugins (filters, reporters, tracers).
+- [Overview](#overview)
+- [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
+
+---
+
+## Overview
+
+- **Default** — severity is `SeverityNormal`. Tags, issues, test cases and labels are empty.
+- **Runner** — `WithRunnerMeta` sets shared values such as the team, epic and platform.
+- **Case** — `WithCaseMeta` overrides individual fields and adds tags, links and labels.
+- **Config** — `cfg.Meta` contains the merged metadata for this attempt.
+
+> **Metadata alone does not change execution.** A [plugin](../plugins) decides how to interpret it.
 
 ---
 
 ## Example
 
-The following example demonstrates all metadata options and how Runner-level values are merged with Case-level
-overrides.
+The runner describes the authentication tests. The login case changes the owner and severity,
+adds a smoke tag and keeps the runner's team label.
 
 ```go
 package example_test
@@ -35,7 +43,7 @@ import (
 func TestMetaExample(t *testing.T) {
 
 	// -------------------------------------------------------------------------
-	// Runner-level metadata
+	// Runner-level defaults
 	// -------------------------------------------------------------------------
 
 	runner := axiom.NewRunner(
@@ -51,7 +59,7 @@ func TestMetaExample(t *testing.T) {
 	)
 
 	// -------------------------------------------------------------------------
-	// Case metadata (overrides/extends Runner metadata)
+	// Case-level overrides
 	// -------------------------------------------------------------------------
 
 	c := axiom.NewCase(
@@ -66,8 +74,11 @@ func TestMetaExample(t *testing.T) {
 		),
 	)
 
-	runner.RunCase(t, c, func(cfg *axiom.Config) {
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
 
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
 		meta := cfg.Meta
 
 		fmt.Println("Epic:", meta.Epic)
@@ -85,5 +96,45 @@ func TestMetaExample(t *testing.T) {
 		})
 	})
 }
-
 ```
+
+**Expected result**
+
+| Field                   | Value in `cfg.Meta`                      |
+|-------------------------|------------------------------------------|
+| Epic, feature, platform | `authentication`, `login`, `backend`     |
+| Owner, severity         | `auth-team`, `blocker`                   |
+| Story, layer            | `valid login flow`, `api`                |
+| Tags                    | `[regression smoke]`                     |
+| Labels                  | `team=backend`, `component=auth-service` |
+
+---
+
+## Configuration
+
+Both `WithRunnerMeta` and `WithCaseMeta` accept the same options.
+
+| Options                                                    | Purpose                                                                                               |
+|------------------------------------------------------------|-------------------------------------------------------------------------------------------------------|
+| `WithMetaEpic`, `WithMetaFeature`, `WithMetaStory`         | Group related behavior.                                                                               |
+| `WithMetaParentSuite`, `WithMetaSuite`, `WithMetaSubSuite` | Group tests in a report.                                                                              |
+| `WithMetaOwner`, `WithMetaPlatform`, `WithMetaLayer`       | Identify the team, platform and test layer.                                                           |
+| `WithMetaSeverity`                                         | Choose `SeverityBlocker`, `SeverityCritical`, `SeverityNormal`, `SeverityMinor` or `SeverityTrivial`. |
+| `WithMetaTag`, `WithMetaTags`                              | Attach one or more tags.                                                                              |
+| `WithMetaLabel`, `WithMetaLabels`                          | Attach key/value pairs.                                                                               |
+| `WithMetaIssue`, `WithMetaIssues`                          | Reference tracked issues.                                                                             |
+| `WithMetaTestCase`, `WithMetaTestCases`                    | Reference external test cases.                                                                        |
+
+### Merge semantics
+
+- **Single values** — a non-empty case value replaces the runner value.
+- **Tags, issues and test cases** — append case entries after runner entries, keeping duplicates.
+- **Labels** — merge by key. The case wins when both set the same key.
+
+---
+
+## Lifecycle
+
+1. Axiom calls `Meta.Join` when it builds the [Config](../config) for an attempt.
+2. Normalization fills in absent collections and severity before plugins run.
+3. Plugins, hooks and the test body read the same `cfg.Meta`. A retry starts with a fresh merge.

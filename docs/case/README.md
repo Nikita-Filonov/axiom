@@ -1,15 +1,32 @@
 # 📘 Case
 
-A `Case` represents a single test definition in Axiom. It specifies the test’s identity, metadata, fixtures, skip
-behavior, retry policy, parameters, plugins, and execution context.
+A `Case` describes one test scenario. Declare its identity, inputs and overrides separately from the
+function that runs the test.
 
-A `Runner` merges its defaults with the `Case` to build a fresh `Config` for each attempt.
-`WithCaseFixturePolicy` [overrides fixture cleanup settings](../policies#fixture-overrides) for this case.
-Resource policies belong to the runner.
+---
+
+## 📑 Table of Contents
+
+- [Overview](#overview)
+- [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
+
+---
+
+## Overview
+
+- **Default** — a case inherits the runner's settings for every option it leaves unset.
+- **Runner** — provides shared defaults and owns shared resources.
+- **Case** — `NewCase` records the scenario's name, parameters, fixture definitions and execution settings.
+- **Config** — the test reads the case through `cfg.Case` and the merged settings through fields such as `cfg.Retry`.
 
 ---
 
 ## Example
+
+The login case supplies its own credentials, fixture and step wrapper. It allows up to three
+attempts with a 25 ms delay and enables parallel execution.
 
 ```go
 package example_test
@@ -17,11 +34,17 @@ package example_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/Nikita-Filonov/axiom"
 )
 
-// UserFixture — simple case-local fixture example.
+type LoginParams struct {
+	Username string
+	Password string
+}
+
+// Only this case registers the user fixture.
 func UserFixture(cfg *axiom.Config) (any, func(), error) {
 	return "demo-user", nil, nil
 }
@@ -49,25 +72,22 @@ func TestCaseExample(t *testing.T) {
 		),
 
 		// Skip rules (merged with Runner skip)
-		// axiom.WithCaseSkip(axiom.WithSkipReason("temporarily disabled")),
+		// axiom.WithCaseSkip(axiom.SkipBecause("temporarily disabled")),
 
 		// Retry behavior (overrides Runner retry policy)
 		axiom.WithCaseRetry(
 			axiom.WithRetryTimes(3),
-			axiom.WithRetryDelay(25),
+			axiom.WithRetryDelay(25*time.Millisecond),
 		),
 
 		// Lifecycle hooks scoped to this case (merged over Runner hooks)
 		axiom.WithCaseHooks(
-			axiom.WithBeforeTest(func(cfg *axiom.Config) {}),
-			axiom.WithAfterStep(func(cfg *axiom.Config, name string) {}),
+			axiom.WithBeforeTest(func(cfg *axiom.Config) { fmt.Println("attempt:", cfg.Attempt.Number) }),
+			axiom.WithAfterStep(func(cfg *axiom.Config, name string) { fmt.Println("finished:", name) }),
 		),
 
 		// Arbitrary parameters passed into the test body
-		axiom.WithCaseParams(struct {
-			Username string
-			Password string
-		}{
+		axiom.WithCaseParams(LoginParams{
 			Username: "john",
 			Password: "secret",
 		}),
@@ -87,8 +107,6 @@ func TestCaseExample(t *testing.T) {
 
 		// Case-local fixtures
 		axiom.WithCaseFixture("user", UserFixture),
-		// Typed alternatives: WithCaseFixtureKey / WithCaseFixtures — see
-		// ../fixture#typed-keys and ../fixture#parameterised-fixtures.
 
 		// Case-specific runtime behavior
 		axiom.WithCaseRuntime(
@@ -113,7 +131,7 @@ func TestCaseExample(t *testing.T) {
 	)
 
 	// -------------------------------------------------------------------------
-	// Running the Case
+	// Test execution
 	// -------------------------------------------------------------------------
 
 	runner := axiom.NewRunner()
@@ -121,11 +139,8 @@ func TestCaseExample(t *testing.T) {
 	runner.RunCase(t, c, func(cfg *axiom.Config) {
 
 		// Parameters
-		params := axiom.GetParams[struct {
-			Username string
-			Password string
-		}](cfg)
-		fmt.Println("Params:", params.Username, params.Password)
+		params := axiom.GetParams[LoginParams](cfg)
+		fmt.Println("Username:", params.Username)
 
 		// Fixtures
 		user := axiom.GetFixture[string](cfg, "user")
@@ -141,5 +156,36 @@ func TestCaseExample(t *testing.T) {
 		})
 	})
 }
-
 ```
+
+**Expected result**
+
+- The first attempt reads `john` from `LoginParams` and `demo-user` from the fixture.
+- The step wrapper prints `login` and `validate session` before each action. The hook prints each name after it.
+- Both steps pass, so the case completes after one attempt.
+
+---
+
+## Configuration
+
+| Case option                                                 | Effect                                                                                                            |
+|-------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------|
+| `WithCaseID`, `WithCaseName`, `WithCaseDescription`         | Identify the scenario. Go uses the name for the subtest.                                                          |
+| `WithCaseParams`                                            | Supply [parameters](../params) for the test body.                                                                 |
+| `WithCaseMeta`, `WithCaseContext`                           | Merge [metadata](../meta) and [context](../context) with runner defaults.                                         |
+| `WithCaseSkip`, `WithCaseRetry`, `WithCaseParallel`         | Override [skip rules](../skip), [retry settings](../retry) and [parallelism](../parallel).                        |
+| `WithCaseHooks`, `WithCasePlugins`, `WithCaseRuntime`       | Add [hooks](../hooks), [plugins](../plugins), [wrappers and sinks](../runtime).                                   |
+| `WithCaseFixture`, `WithCaseFixtureKey`, `WithCaseFixtures` | Register fixtures by name, [typed key](../fixture#typed-keys) or [definition](../fixture#parameterised-fixtures). |
+| `WithCaseFixturePolicy`                                     | [Override fixture cleanup settings](../policies#fixture-overrides) for this case.                                 |
+
+Shared [resources](../resource) and their policies belong to the runner.
+
+---
+
+## Lifecycle
+
+1. `NewCase` records the definition. Fixture setup waits until the fixture is requested.
+2. `RunCase` builds a planning [Config](../config) to resolve the name and scheduling.
+3. Each attempt starts with a fresh copy of the declared case. Axiom reapplies plugins and resolves
+   the [execution decision](../execution) for that attempt.
+4. A retry gets fresh fixtures and local state. Reference values inside `Params` can still be shared.

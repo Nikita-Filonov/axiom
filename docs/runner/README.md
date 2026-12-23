@@ -1,48 +1,35 @@
 # 📘 Runner
 
+A `Runner` defines shared settings and executes cases. Put the defaults for a group of tests here,
+then override individual settings on each [Case](../case).
+
+---
+
 ## 📑 Table of Contents
 
-- [Lifecycle](#lifecycle)
+- [Overview](#overview)
 - [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
 
 ---
 
-A `Runner` defines the global execution environment for tests. It provides metadata, retry policy, fixtures, context,
-hooks, plugins, and parallelization settings that apply to all cases executed through it.
+## Overview
 
-A `Runner` does **not** describe a test — it executes Cases. Before running a test, a `Runner` merges its configuration
-with a specific `Case`, producing a runtime `Config` object.
+- **Default** — `NewRunner()` runs cases sequentially, once each, with no plugins or hooks.
+- **Runner** — declare shared metadata, scheduling, context, dependencies and reporting.
+- **Case** — describe one scenario and supply its overrides.
+- **Config** — `RunCase` merges both layers into a fresh [Config](../config) for each attempt.
 
-This layered model enables:
-
-- consistent global behavior across tests
-- predictable overrides at `Case` level
-- shared fixture definitions and context
-- unified plugin and reporting pipelines
-
----
-
-## Lifecycle
-
-- `Runner` starts and finishes once: `BeforeAll` runs at start, then `AfterAll` and resource cleanups run at finish.
-- By default, `RunCase` finishes the runner with its `*testing.T`. To share one runner across top-level tests, use
-  [RunPackage](../package).
-- Fixtures are created per attempt. Resources are shared across cases and retries within a runner.
-  Configure [cleanup policies](../policies) separately for fixtures and resources.
-- `Join` creates a separate runner. By default it shares initialized resources and copies their cleanup callbacks.
-  See [resource join semantics](../resource#join-semantics) for other modes and ownership rules.
-- The joined runner's `Parent` and `Overlay` are copies of the receiver and argument of `Join` at the time of the
-  call. Together they reconstruct the composition tree without changing when an original runner is reconfigured.
-  `Runner.Copy` copies that tree. Individual settings do not retain Join history. Each Runner copy has fresh lifecycle guards.
-  Plugin and hook functions, context data values, and cached fixture or resource values retain the sharing behavior
-  documented by their fields' `Copy` methods. Executing a copy can run copied resource cleanups again. Treat
-  history fields as read-only; assigning them manually can create cycles.
+> **Choose the parent test that owns the runner.** Pass the same parent to `RunCase` for sibling cases.
+> Use [RunPackage](../package) for a runner shared across top-level tests.
 
 ---
 
 ## Example
 
-This runner applies the same panic policy to fixture and resource cleanup.
+The authentication runner registers a database fixture, hooks, wrappers and a timing plugin.
+It uses the same panic policy for fixture and resource cleanup. The login case adds a smoke tag.
 
 ```go
 package example_test
@@ -91,7 +78,7 @@ func beforeStep(c *axiom.Config, _ string) { fmt.Println("→ before step") }
 func afterStep(c *axiom.Config, _ string)  { fmt.Println("→ after step") }
 
 // -----------------------------------------------------------------------------
-// Runner definition
+// Runner-level defaults
 // -----------------------------------------------------------------------------
 
 var continueOnPanic = axiom.WithCleanupPanic(axiom.CleanupPanicContinue)
@@ -106,7 +93,7 @@ var runner = axiom.NewRunner(
 	),
 
 	// Global skip rules
-	// axiom.WithRunnerSkip(axiom.WithSkipReason("maintenance")),
+	// axiom.WithRunnerSkip(axiom.SkipBecause("maintenance")),
 
 	// Global retry policy (used unless Case overrides)
 	axiom.WithRunnerRetry(
@@ -135,7 +122,7 @@ var runner = axiom.NewRunner(
 	// Enable parallel execution by default
 	axiom.WithRunnerParallel(axiom.WithParallelEnabled()),
 
-	// Fixture definitions shared across tests; values are per attempt
+	// Fixture definitions shared across tests. Values are per attempt
 	axiom.WithRunnerFixture("db", DBFixture),
 
 	axiom.WithRunnerFixturePolicy(axiom.WithFixtureCleanup(continueOnPanic)),
@@ -161,7 +148,6 @@ var runner = axiom.NewRunner(
 			}
 		}),
 	),
-
 )
 
 // -----------------------------------------------------------------------------
@@ -170,14 +156,21 @@ var runner = axiom.NewRunner(
 
 func TestRunnerExample(t *testing.T) {
 
-	// Case definition (can override Runner settings)
+	// -------------------------------------------------------------------------
+	// Case-level overrides
+	// -------------------------------------------------------------------------
+
 	c := axiom.NewCase(
+		axiom.WithCaseID("AUTH-001"),
 		axiom.WithCaseName("user can log in"),
 		axiom.WithCaseMeta(axiom.WithMetaTag("smoke")),
 	)
 
-	runner.RunCase(t, c, func(cfg *axiom.Config) {
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
 
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
 		db := axiom.GetFixture[string](cfg, "db")
 		fmt.Println("using fixture:", db)
 
@@ -190,5 +183,55 @@ func TestRunnerExample(t *testing.T) {
 		})
 	})
 }
-
 ```
+
+**Expected result**
+
+- The case has both `regression` and `smoke` tags. It passes on the first attempt, so there is no delay.
+- The test uses `db-AUTH-001`. Each step runs its before and after hooks.
+- Fixture cleanup prints `closing: db-AUTH-001` before the plugin reports the duration.
+
+---
+
+## Configuration
+
+| Runner option                                                        | What it configures                                                         |
+|----------------------------------------------------------------------|----------------------------------------------------------------------------|
+| `WithRunnerMeta`, `WithRunnerContext`                                | [Metadata](../meta), [contexts and data](../context).                      |
+| `WithRunnerSkip`, `WithRunnerRetry`, `WithRunnerParallel`            | [Skip rules](../skip), [attempts](../retry) and [scheduling](../parallel). |
+| `WithRunnerHooks`                                                    | [Hooks](../hooks) for the runner, attempts and steps.                      |
+| `WithRunnerPlugins`, `WithRunnerRuntime`                             | [Plugins](../plugins), [wrappers and sinks](../runtime).                   |
+| `WithRunnerFixture`, `WithRunnerFixtureKey`, `WithRunnerFixtures`    | [Fixture definitions](../fixture) available to every case.                 |
+| `WithRunnerResource`, `WithRunnerResourceKey`, `WithRunnerResources` | [Resources](../resource) shared by the runner.                             |
+| `WithRunnerFixturePolicy`, `WithRunnerResourcePolicy`                | [Cleanup and resource join policies](../policies).                         |
+
+The [Config merging model](../config#how-config-is-built-merging-model) shows how runner defaults and
+case settings combine.
+
+---
+
+## Lifecycle
+
+```text
+Runner starts → BeforeAll
+├── case A → attempt 1 → fixture cleanup
+│          → attempt 2 → fixture cleanup (if retried)
+└── case B → attempt 1 → fixture cleanup
+Runner finishes → AfterAll → resource cleanup
+```
+
+- `BeforeAll` and `AfterAll` run at most once per runner. By default, `RunCase` registers cleanup
+  on its parent `*testing.T`. [RunPackage](../package) moves that boundary to `TestMain`.
+- Each attempt owns its fixture values. All attempts and cases on the runner share its resources.
+  Configure [cleanup policies](../policies) separately for each.
+
+### Joining and copying runners
+
+- `base.Join(overlay)` returns a separate runner. By default it reuses initialized resources and
+  copies their cleanup callbacks. See [resource join semantics](../resource#join-semantics).
+- `Parent` and `Overlay` are snapshots of both runners at join time. Together they record the composition
+  tree even if the originals change later. Individual settings keep no join history.
+- `Runner.Copy` copies the tree with fresh lifecycle guards. Functions, context data and cached values
+  retain the sharing rules of their fields' `Copy` methods. Executing the copy can run copied resource
+  cleanups again.
+- Treat `Parent` and `Overlay` as read-only. Assigning them manually can create cycles.

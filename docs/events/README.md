@@ -1,65 +1,125 @@
 # 📘 Events
 
+An `Event` records a single fact during execution. Use events to observe lifecycle transitions,
+logs, assertions and artefacts from one sink.
+
 ---
 
 ## 📑 Table of Contents
 
 - [Overview](#overview)
-- [Event Shape](#event-shape)
-- [Event Types](#event-types)
-- [Emitting Events](#emitting-events)
+- [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
+- [Emitting events](#emitting-events)
 
 ---
 
 ## Overview
 
-Events are a small raw fact stream emitted by Axiom when something happens that cannot be observed cleanly through hooks
-or wraps alone.
+- **Default** — Axiom emits raw facts without calculating status, grouping retries or adding case metadata.
+- **Runner** — `WithRunnerRuntime` registers sinks for runner events and the cases it executes.
+- **Case** — `WithCaseRuntime` adds sinks for one case.
+- **Config** — `cfg.Event` emits an event. Read `cfg.Attempt` in a plugin to correlate events across retries.
 
-The event bus is intentionally dumb:
-
-- it does not calculate final test status
-- it does not infer retry attempts
-- it does not attach case metadata
-- it does not decide which events are important
-
-Consumers decide how to aggregate, filter, or interpret events.
-
-For attempt decisions and final native outcomes, use the [attempt sink](../execution) through `WithRuntimeAttemptSink`.
-Raw `Event` keeps the contract described here.
+> **`case.finish` can precede child completion and native cleanup.** Use `WithRuntimeAttemptSink`
+> for [decisions and terminal outcomes](../execution).
 
 ---
 
-## Event Shape
+## Example
+
+The runner listens for the start and finish of each step. The test only needs to call `cfg.Step`.
+
+```go
+package example_test
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/Nikita-Filonov/axiom"
+)
+
+func TestEventsExample(t *testing.T) {
+
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
+	runner := axiom.NewRunner(
+		axiom.WithRunnerRuntime(
+			axiom.WithRuntimeEventSink(func(e axiom.Event) {
+				switch e.Type {
+				case axiom.EventTypeStepStart, axiom.EventTypeStepFinish:
+					fmt.Println(e.Type, e.Name)
+				}
+			}),
+		),
+	)
+
+	c := axiom.NewCase(axiom.WithCaseName("registration"))
+
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
+
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
+		cfg.Step("create user", func() {
+			fmt.Println("created user")
+		})
+	})
+}
+```
+
+**Expected result**
+
+```text
+step.start create user
+created user
+step.finish create user
+```
+
+---
+
+## Configuration
+
+Use `NewEvent` to set the event type and optional fields. Attach the sink with `WithRuntimeEventSink`.
+
+### Event shape
 
 ```go
 type Event struct {
 	// Time is filled by NewEvent unless the caller provides WithEventTime.
-	Time    string
+	Time string
 
 	// Name is optional scoped context: step name, fixture name, resource name, etc.
-	Name    string
+	Name string
 
 	// Type is the raw fact. Consumers should switch on this value.
-	Type    EventType
+	Type EventType
 
 	// Message is optional payload for failures, panics, logs, asserts, and artefacts.
 	Message string
 }
 ```
 
-`Time` is filled automatically when an event is built with `NewEvent`. All other fields are explicit.
+`NewEvent` defaults `Time` to the current RFC3339Nano timestamp. Override it with `WithEventTime`.
+Use `WithEventName` and `WithEventMessage` to set the optional fields.
 
 ---
 
-## Event Types
+## Lifecycle
 
-Events come in two flavours: **lifecycle events** tied to a specific phase, and **fact events** that can be emitted
-from any phase.
+- Identify the fact by `Type`. There is no generic status field. Failures and panics have their own event types.
+- Group events from one `RunCase` call by `cfg.Attempt.RunID` and separate retries by `cfg.Attempt.Number`.
+- A consumer chooses which events to retain, filter or aggregate.
 
-### Lifecycle events
+### Event types
 
-Lifecycle events follow the `subject.phase.outcome` shape:
+#### Lifecycle events
+
+The event type names the subject and the phase or outcome.
 
 - `case.start`, `case.finish`, `case.panic`, `case.skip`, `case.excluded`
 - `step.start`, `step.finish`, `step.panic`
@@ -72,49 +132,44 @@ Lifecycle events follow the `subject.phase.outcome` shape:
 - `runner.before-all.start`, `runner.before-all.finish`, `runner.before-all.panic`
 - `runner.after-all.start`, `runner.after-all.finish`, `runner.after-all.panic`
 
-`case.skip` reports a policy skip before entering test wrappers. Those wrappers still run, but their continuation
-skips before test hooks or the body. `Message` contains the skip reason; no `case.start` or `case.finish` events are
-emitted. Calling `t.Skip` inside the body follows the normal test lifecycle and does not emit `case.skip` or expose
-its reason through events. `case.excluded` reports filter exclusion
-instead, after the native subtest has ended; no test outcome or `case.start/finish` accompanies it. Do not register
-cleanup on that finished T. Neither type requires parsing `Message` to identify the decision.
+| Decision                        | Events and execution                                                                                                                                    |
+|---------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Declarative skip                | `case.skip` carries the reason in `Message` before test wrappers. Their continuation skips before hooks and the body. No `case.start` or `case.finish`. |
+| Native `t.Skip` inside the body | Normal case lifecycle. No `case.skip` or skip reason in the event stream.                                                                               |
+| Filter exclusion                | `case.excluded` after the native subtest ends. No test outcome or `case.start` or `case.finish`. Do not register cleanup on the finished test.          |
 
-`case.finish` does not guarantee that child subtests and
-`testing.T.Cleanup` callbacks have completed. The event stream does
-not provide a final test status.
+Use the event type to distinguish these decisions without parsing `Message`.
 
-Within a Config event sink, use `Config.Attempt.RunID` to group attempts from one `RunCase` invocation and
-`Config.Attempt.Number` to identify the attempt.
-
-### Fact events
+#### Fact events
 
 Fact events are single data points that can fire from the test body, hooks, fixture factories, steps, or
-setup/teardown blocks. They are not bound to a phase, so they stay flat without a subject prefix:
+setup/teardown blocks. They are not bound to a phase, so they stay flat without a subject prefix.
 
 - `log`
 - `assert`
 - `artefact`
 
-Subscribing code can distinguish the two classes easily:
+In a sink receiving `e`, use `strings.HasPrefix` to match a family of events.
 
 ```go
 switch {
 case e.Type == axiom.EventTypeLog,
-    e.Type == axiom.EventTypeAssert,
-    e.Type == axiom.EventTypeArtefact:
-    // fact event — happened somewhere inside the test, phase is implicit from
-    // the surrounding lifecycle stream
+	e.Type == axiom.EventTypeAssert,
+	e.Type == axiom.EventTypeArtefact:
+	// fact event — happened somewhere inside the test, phase is implicit from
+	// the surrounding lifecycle stream
 
 case strings.HasPrefix(string(e.Type), "case."):
-    // case lifecycle (start/finish/panic)
+	// case lifecycle (start/finish/panic)
 }
 ```
 
-There is no generic `status` field. A failure or panic is its own event.
-
 ---
 
-## Emitting Events
+## Emitting events
+
+A plugin can emit facts directly on `cfg`. The following reports two events without running a step or
+raising a panic. A regular `cfg.Step` already emits its own lifecycle events.
 
 ```go
 // Emit a raw fact: the "create user" step has started.
@@ -124,7 +179,7 @@ cfg.Event(axiom.NewEvent(
 ))
 
 // Emit another raw fact: the same step observed a panic-like failure payload.
-// Axiom does not calculate final status here; consumers decide what this means.
+// Axiom does not calculate final status here. Consumers decide what this means.
 cfg.Event(axiom.NewEvent(
 	axiom.EventTypeStepPanic,
 	axiom.WithEventName("create user"),
@@ -132,7 +187,7 @@ cfg.Event(axiom.NewEvent(
 ))
 ```
 
-Plugins consume events through runtime event sinks:
+Pass this option to `WithRunnerRuntime` or `WithCaseRuntime` to subscribe.
 
 ```go
 axiom.WithRuntimeEventSink(func(e axiom.Event) {

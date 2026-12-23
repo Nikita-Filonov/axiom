@@ -1,118 +1,37 @@
 # 📘 Fixture
 
-A `Fixture` is a lazily evaluated resource used during a test execution. A fixture is created on first access, cached
-for the remainder of the test attempt, and cleaned up automatically after the test finishes. Fixtures may depend on
-other fixtures and can be defined at both Runner and Case level.
-
-A fixture does **not** run unless the test accesses it with `GetFixture`. Each retry receives a fresh fixture lifecycle.
-
-This model enables:
-
-- deterministic setup/teardown
-- lazy evaluation
-- isolated retries
-- reusable shared resources
-- clean dependency injection via `GetFixture[T]`
+A `Fixture` creates a dependency on first use and cleans it up at the end of the attempt.
+Use fixtures for test data, per-test clients and setup that depends on other fixtures.
 
 ---
 
 ## 📑 Table of Contents
 
-- [Lifecycle guarantees](#lifecycle-guarantees)
-- [Preloading fixtures with UseFixtures](#preloading-fixtures-with-usefixtures)
+- [Overview](#overview)
 - [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
+- [Preloading fixtures with `UseFixtures`](#preloading-fixtures-with-usefixtures)
 - [Typed keys](#typed-keys)
 - [Parameterised fixtures](#parameterised-fixtures)
 
 ---
 
-## Lifecycle guarantees
+## Overview
 
-Fixtures have a per-attempt lifecycle:
+- **Default** — unused fixtures never run. Successful setup runs once per name and attempt.
+- **Runner** — register definitions that all cases can use.
+- **Case** — add a definition or replace the runner's definition under the same name.
+- **Config** — `GetFixture[T](cfg, name)` and typed keys share the attempt's cache.
 
-- a fixture is created on the first `GetFixture[T](cfg, name)` call
-- the created value is cached for the current `Config`
-- repeated access returns the cached value and does not register cleanup twice
-- each retry attempt receives a fresh `Config`, fixture cache, and cleanup lifecycle
-- fixture cleanups run automatically after the test body and `AfterTest` hooks finish
-- cleanup remains inside the active runtime test wraps, so it may emit runtime steps, logs, assertions, and artefacts
-
-By default, fixtures clean up in reverse setup order (LIFO). This keeps dependencies alive until their users finish.
-
-```text
-db setup
-user setup
-session setup
-session cleanup
-user cleanup
-db cleanup
-```
-
-`AfterTest` hooks can still use live fixtures. Axiom starts cleanup even if an `AfterTest` hook panics.
-Use `WithRunnerFixturePolicy` to set the [cleanup policy](../policies#fixture-overrides) for all attempts.
-`WithCaseFixturePolicy` overrides individual settings for one case.
-
-The complete attempt boundary is:
-
-```text
-TestWrap enter
-  BeforeTest
-  test action
-  AfterTest
-  fixture cleanup (LIFO by default)
-TestWrap exit
-```
-
-This matters for plugins that own attempt-scoped state. For example, a reporting plugin keeps its test context open
-until fixture cleanup has emitted final attachments.
-
-If a fixture setup returns an error, its cleanup is not registered and the value is not cached. If setup succeeds and
-returns a cleanup, Axiom registers that cleanup even when the caller requested the wrong type, preventing leaked setup
-work.
-
-### Reporting cleanup as teardown
-
-The cleanup returned by a fixture is scheduled automatically. `cfg.Teardown` does not schedule work; it executes the
-provided function immediately and lets teardown runtime wrappers observe it. The two APIs can be composed:
-
-```go
-func ReportFixture(cfg *axiom.Config) (any, func(), error) {
-	report := NewReport()
-
-	return report, func() {
-		cfg.Teardown("finalize flow report", func() {
-			report.Finalize()
-			cfg.Artefact(axiom.NewTextArtefact("flow-result.txt", report.String()))
-		})
-	}, nil
-}
-```
-
-The cleanup still runs automatically at the end of the attempt. A runtime reporter may display the operation as a
-teardown step and attach the emitted artefact to that step.
-
----
-
-## Preloading fixtures with `UseFixtures`
-
-In some cases, a test requires certain fixtures to be available before any test logic or steps are executed. For
-example, data fixtures that must be loaded upfront, or side-effect-only fixtures whose return value is not used
-directly.
-
-For this purpose, Axiom provides `UseFixtures`, which can be attached as a test hook. `UseFixtures` eagerly evaluates
-the specified fixtures at the beginning of the test, while preserving all standard fixture guarantees:
-
-- lazy execution (only once per test attempt)
-- caching
-- automatic cleanup
-- retry isolation
+> **Retries start fresh.** Use a [resource](../resource) when several cases or attempts need to share an instance.
 
 ---
 
 ## Example
 
-The following example demonstrates fixture definition, dependency resolution, caching, cleanup, and the `GetFixture`
-API.
+A hook preloads MongoDB and PostgreSQL data. The test reads the database twice, then asks for a
+user whose fixture depends on that same database.
 
 ```go
 package example_test
@@ -164,6 +83,10 @@ func PostgresDataFixture(cfg *axiom.Config) (any, func(), error) {
 
 func TestFixtureExample(t *testing.T) {
 
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
 	runner := axiom.NewRunner(
 		axiom.WithRunnerFixture("db", DBFixture), // global fixture
 
@@ -172,7 +95,6 @@ func TestFixtureExample(t *testing.T) {
 		axiom.WithRunnerFixture("postgres-data", PostgresDataFixture),
 
 		// Preload fixtures before test execution.
-		// This triggers fixture evaluation early while preserving caching and cleanup semantics.
 		axiom.WithRunnerHooks(
 			axiom.WithBeforeTest(
 				axiom.UseFixtures("mongo-data", "postgres-data"),
@@ -180,13 +102,21 @@ func TestFixtureExample(t *testing.T) {
 		),
 	)
 
+	// -------------------------------------------------------------------------
+	// Case-level fixtures
+	// -------------------------------------------------------------------------
+
 	c := axiom.NewCase(
+		axiom.WithCaseID("AUTH-001"),
 		axiom.WithCaseName("fixture example"),
 		axiom.WithCaseFixture("user", UserFixture), // case-local fixture
 	)
 
-	runner.RunCase(t, c, func(cfg *axiom.Config) {
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
 
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
 		// First access: fixture is created
 		db := axiom.GetFixture[string](cfg, "db")
 		fmt.Println("using:", db)
@@ -204,19 +134,129 @@ func TestFixtureExample(t *testing.T) {
 		})
 	})
 }
-
 ```
+
+**Expected result**
+
+```text
+loading mongo data
+loading postgres data
+using: db-AUTH-001
+cached: db-AUTH-001
+user: user-from-db-AUTH-001
+validating...
+closing: db-AUTH-001
+cleanup postgres data
+cleanup mongo data
+```
+
+The database opens once. The user fixture has no cleanup, so the database closes before the data fixtures.
+
+---
+
+## Configuration
+
+| Definition                                         | Runner option             | Case option             |
+|----------------------------------------------------|---------------------------|-------------------------|
+| Name and constructor                               | `WithRunnerFixture`       | `WithCaseFixture`       |
+| [Typed key](#typed-keys) and constructor           | `WithRunnerFixtureKey`    | `WithCaseFixtureKey`    |
+| Definitions or [variants](#parameterised-fixtures) | `WithRunnerFixtures`      | `WithCaseFixtures`      |
+| [Cleanup policy](../policies#fixture-overrides)    | `WithRunnerFixturePolicy` | `WithCaseFixturePolicy` |
+
+A constructor receives `*Config` and returns a value, an optional cleanup and an error. Read another
+fixture in the constructor to declare a dependency, as `UserFixture` does above.
+
+---
+
+## Lifecycle
+
+A fixture can depend on other fixtures. Their setup order determines the default cleanup order.
+
+### Lifecycle guarantees
+
+- The first lookup runs setup and caches the result for this `Config`.
+- Later lookups reuse it without registering another cleanup.
+- Every retry gets its own cache and cleanup list.
+
+By default, fixtures clean up in reverse setup order (LIFO). This keeps dependencies alive until their users finish.
+
+```text
+db setup
+user setup
+session setup
+session cleanup
+user cleanup
+db cleanup
+```
+
+`AfterTest` hooks can still use live fixtures. Axiom starts cleanup even if an `AfterTest` hook panics.
+Use `WithRunnerFixturePolicy` to set the [cleanup policy](../policies#fixture-overrides) for all attempts.
+`WithCaseFixturePolicy` overrides individual settings for one case.
+
+The test wrapper stays active throughout cleanup.
+
+```text
+TestWrap enter
+  BeforeTest
+  test action
+  AfterTest
+  fixture cleanup (LIFO by default)
+TestWrap exit
+```
+
+A cleanup can call `cfg.Step`, `cfg.Log`, `cfg.Assert` and `cfg.Artefact` while the reporting plugin still
+has the attempt open.
+
+A missing fixture, a setup error or a type mismatch fails the active subtest.
+If a fixture setup returns an error, its cleanup is not registered and the value is not cached. If setup succeeds and
+returns a cleanup, Axiom registers that cleanup even when the caller requested the wrong type, preventing leaked setup
+work.
+
+### Reporting cleanup as teardown
+
+A fixture schedules its returned cleanup automatically. `cfg.Teardown` runs immediately when called.
+Given a `NewReport` constructor, call `cfg.Teardown` inside the returned cleanup to give that work a name.
+
+```go
+func ReportFixture(cfg *axiom.Config) (any, func(), error) {
+	report := NewReport()
+
+	return report, func() {
+		cfg.Teardown("finalize flow report", func() {
+			report.Finalize()
+			cfg.Artefact(axiom.NewTextArtefact("flow-result.txt", report.String()))
+		})
+	}, nil
+}
+```
+
+The cleanup still runs automatically at the end of the attempt. A runtime reporter may display the operation as a
+teardown step and attach the emitted artefact to that step.
+
+---
+
+## Preloading fixtures with `UseFixtures`
+
+Some fixtures load data or perform setup even when the test never reads their return values.
+Register `UseFixtures` as a `BeforeTest` hook to request them before the body runs.
+
+```go
+axiom.WithRunnerHooks(
+	axiom.WithBeforeTest(axiom.UseFixtures("mongo-data", "postgres-data")),
+)
+```
+
+The hook requests each fixture in the given order. The usual cache, automatic cleanup and retry
+isolation still apply. For a single case, use `WithCaseHooks`.
 
 ---
 
 ## Typed keys
 
-`FixtureKey[T]` and `FixtureDef[T]` are a thin, **additive** layer over the string-based fixture registry. They collapse
-the usual `const` name plus `any` constructor plus typed getter wrapper into a single typed handle that carries the
-registry **name** and the value **type** together. Nothing about the [lifecycle](#lifecycle-guarantees) changes — keys
-write into the same registry, so fixtures still follow the per-attempt lifecycle described above.
+`FixtureKey[T]` and `FixtureDef[T]` pair the registry name with a Go type. They use the same
+registry, [lifecycle](#lifecycle-guarantees) and cleanup policy as string access.
 
-Without a key, a package that exposes a fixture repeats the same three-part boilerplate:
+For a package providing `ServiceClient` and `newClient(cfg)`, the string API typically needs three declarations.
 
 ```go
 const ClientFixtureKey = "service-client"
@@ -228,11 +268,12 @@ func GetClientFixture(cfg *axiom.Config) ServiceClient {
 }
 ```
 
-A typed key removes the `any` and the getter wrapper, and makes a name/type mismatch impossible by construction.
+Using one key for registration and lookup keeps the types consistent and removes the getter wrapper.
 
 ### Two levels
 
-Both levels are opt-in.
+Both examples use a `buildClient` constructor that takes `*axiom.Config` and returns
+`(ServiceClient, func(), error)`.
 
 **Level 1 — typed key.** A `FixtureKey[T]` is a typed handle for a name. Use it when the constructor lives elsewhere, is
 registered separately, or is chosen dynamically.
@@ -240,8 +281,8 @@ registered separately, or is chosen dynamically.
 ```go
 var ClientFixture = axiom.NewFixtureKey[ServiceClient]("service-client")
 
-axiom.WithRunnerFixtureKey(ClientFixture, buildClient) // register somewhere
-client := ClientFixture.Get(cfg)                       // read anywhere with a *Config
+axiom.WithRunnerFixtureKey(ClientFixture, buildClient) // Runner option
+client := ClientFixture.Get(cfg)                       // Inside an attempt
 ```
 
 **Level 2 — self-describing definition.** A `FixtureDef[T]` bundles the key with its constructor, so a fixture is
@@ -250,24 +291,28 @@ declared once and both registered and read through the same value.
 ```go
 var ClientFixture = axiom.DefineFixture("service-client", buildClient)
 
-axiom.WithRunnerFixtures(ClientFixture) // batch registration
+axiom.WithRunnerFixtures(ClientFixture) // Runner option
 client := ClientFixture.Get(cfg)
 ```
 
-`DefineFixture` is `NewFixtureKey` plus its constructor; `def.Key()` returns the underlying level-1 key.
+`DefineFixture` is `NewFixtureKey` plus its constructor. `def.Key()` returns the underlying level-1 key.
 
 ### API
 
 ```go
 type TypedFixture[T any] func(cfg *Config) (T, func(), error)
 
-type FixtureKey[T any]
+type FixtureKey[T any] struct {
+	// unexported fields
+}
 
 func NewFixtureKey[T any](name string) FixtureKey[T]
 func (k FixtureKey[T]) Name() string
 func (k FixtureKey[T]) Get(cfg *Config) T // = GetFixture[T](cfg, k.Name())
 
-type FixtureDef[T any]
+type FixtureDef[T any] struct {
+	// unexported fields
+}
 
 func DefineFixture[T any](name string, build TypedFixture[T]) FixtureDef[T]
 func (d FixtureDef[T]) Key() FixtureKey[T]
@@ -276,7 +321,7 @@ func (d FixtureDef[T]) Get(cfg *Config) T
 ```
 
 - `Get` is a typed shortcut for `GetFixture[T]`. Both use the same per-attempt cache and cleanup policy.
-- A zero-value key panics with `fixture: key must be created with NewFixtureKey`; an empty name panics with
+- A zero-value key panics with `fixture: key must be created with NewFixtureKey`. An empty name panics with
   `fixture: key name must not be empty`.
 
 ### Registration
@@ -290,14 +335,14 @@ func WithCaseFixtures(defs ...CaseFixtureRegistrar) CaseOption
 ```
 
 `WithRunnerFixtureKey` / `WithCaseFixtureKey` register a level-1 key with an explicit constructor at runner or case
-scope; `WithRunnerFixtures` / `WithCaseFixtures` register a batch of level-2 definitions. A `nil` constructor panics with
-`fixture: nil constructor`. `RunnerFixtureRegistrar` and `CaseFixtureRegistrar` are interfaces with an intentionally
-unexported method, so only `FixtureDef` values (and parameterised per-case variants) can be passed.
+scope. `WithRunnerFixtures` / `WithCaseFixtures` register a batch of level-2 definitions. A `nil` constructor panics with
+`fixture: nil constructor`. The unexported methods of `RunnerFixtureRegistrar` and `CaseFixtureRegistrar` restrict
+registration to ordinary definitions and the appropriate [parameterised variants](#parameterised-fixtures).
 
 ### Interoperability
 
-Typed keys are purely additive: they write into and read from the **same** registry as `WithRunnerFixture`, so the two
-styles are interchangeable and a package can migrate one fixture at a time without breaking existing string-based access.
+Both styles use the same registry. A package can migrate one fixture at a time. Given a case `c` and
+parent test `t`, register by name and read through the key, or reverse the two.
 
 ```go
 var Greeting = axiom.NewFixtureKey[string]("greeting")
@@ -342,11 +387,20 @@ var ClientFixture = axiom.DefineFixture(
 )
 
 func TestFixtureDefExample(t *testing.T) {
+
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
 	runner := axiom.NewRunner(
 		axiom.WithRunnerFixtures(ClientFixture),
 	)
 
 	c := axiom.NewCase(axiom.WithCaseName("fixture def"))
+
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
 
 	runner.RunCase(t, c, func(cfg *axiom.Config) {
 		client := ClientFixture.Get(cfg)
@@ -355,11 +409,13 @@ func TestFixtureDefExample(t *testing.T) {
 }
 ```
 
+The test prints `client base: https://api`.
+
 ### Configuring a fixture
 
-There is no dedicated "configurable fixture" primitive, and there does not need to be. Beyond reading a
-[`Resource`](../resource) inside the constructor or varying behavior per case through [`Params`](../params), the
-idiomatic way to produce configured variants is an ordinary factory that returns a `FixtureDef`:
+A constructor can read a [Resource](../resource) or the current [Params](../params).
+For several named variants, write a factory returning a `FixtureDef`. This example assumes that
+`openDB(readOnly)` returns a `*DB` with a `Close` method.
 
 ```go
 type dbOptions struct{ readOnly bool }
@@ -390,7 +446,7 @@ Each variant is a distinct registry entry with its own name and typed accessor, 
 
 ### Naming
 
-Key names are registry names. Prefer namespaced, stable names, exactly as for string registrations:
+Key names are registry names. Prefer namespaced, stable names, exactly as for string registrations.
 
 ```go
 var ClientFixture = axiom.DefineFixture("cardsservice.client", buildCardsClient)
@@ -400,22 +456,23 @@ var DatabaseFixture = axiom.DefineFixture("cardsservice.database", buildCardsDat
 Avoid generic names such as `"client"` or `"db"` in shared packages, since a name collision silently overrides the
 earlier registration.
 
-> The same two-level pattern applies to runner-scoped [resources](../resource#typed-keys) (`ResourceKey` /
-> `DefineResource`) and to per-test [context values](../context#typed-keys) (`ContextKey`).
+> [Resources](../resource#typed-keys) also support a key or a definition. For values in `Context.Data`,
+> use a [ContextKey](../context#typed-keys).
 
 ---
 
 ## Parameterised fixtures
 
-A `ParamFixture[P, T]` is a single typed fixture with a fixed name whose constructor is **parameterised** by `P`. Each
-case selects one variant with `For(params)`; every variant shares the same key, so a toolset reads it back with a single
-`Get`. This removes the "carry the variant in `Params`, then `switch` in the body" pattern: the param→constructor binding
-lives at declaration and the selection is declarative in the case.
+`ParamFixture[P, T]` gives several variants one typed key. Each case chooses a constructor input
+with `For(params)`. A [toolset](../toolset) reads the selected variant with the same `Get` call in
+every case, without switching on `Params`.
 
 Each variant follows the same [lifecycle](#lifecycle-guarantees) and cleanup policy as an ordinary fixture.
 
 ```go
-type ParamFixture[P, T any]
+type ParamFixture[P, T any] struct {
+	// unexported fields
+}
 
 func DefineParamFixture[P, T any](name string, build func(*Config, P) (T, func(), error)) ParamFixture[P, T]
 
@@ -426,7 +483,7 @@ func (f ParamFixture[P, T]) Default(params P) RunnerFixtureRegistrar
 func (f ParamFixture[P, T]) Get(cfg *Config) T
 ```
 
-A selected variant is registered through the fixture options:
+A selected variant is registered through the fixture options.
 
 ```go
 func WithRunnerFixtures(fixtures ...RunnerFixtureRegistrar) RunnerOption
@@ -445,8 +502,11 @@ given name wins within a runner.
 
 ### Example
 
+The ATM tests use a `GRPCFactoryFixture` whose `CreateWithStatus` method accepts an `atmdata.Status`
+and returns `(StatefulATM, error)`. Both cases read the resulting ATM through `ByStatus`.
+
 ```go
-// One key, many builders — the status is bound at selection time.
+// Bind the status when the case selects a variant.
 var ByStatus = axiom.DefineParamFixture(
 	"atm-by-status",
 	func(cfg *axiom.Config, status atmdata.Status) (StatefulATM, func(), error) {
@@ -482,7 +542,7 @@ blocked := axiom.NewCase(
 
 ### Param fixture vs factory
 
-Both parameterise a fixture; they differ in how many registry entries exist and when the variant is chosen.
+Both parameterise a fixture. They differ in how many registry entries exist and when the variant is chosen.
 
 |                  | `ParamFixture`                     | Factory returning `FixtureDef`                       |
 |------------------|------------------------------------|------------------------------------------------------|
@@ -490,5 +550,5 @@ Both parameterise a fixture; they differ in how many registry entries exist and 
 | Variant chosen   | per case, via `For`                | at declaration                                       |
 | Best when        | each case uses exactly one variant | variants are known up front and may be used together |
 
-Use a param fixture to replace a `switch` on a case parameter; use a [factory](#configuring-a-fixture) when you need
+Use a param fixture to replace a `switch` on a case parameter. Use a [factory](#configuring-a-fixture) when you need
 several named variants live at once (`PrimaryDB`, `ReplicaDB`).
