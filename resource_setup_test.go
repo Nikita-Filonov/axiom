@@ -154,16 +154,79 @@ func TestResourceSetup_ConcurrentCallersShareEachAttempt(t *testing.T) {
 	})
 }
 
+func TestResourceSetup_RetryWaitsForFailureEvent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		failure := errors.New("offline")
+		var calls int
+		build := func(*axiom.Runner) (int, func(), error) {
+			calls++
+			if calls == 1 {
+				return 0, nil, failure
+			}
+			return 42, nil, nil
+		}
+		db := axiom.DefineResource(
+			"db",
+			build,
+			axiom.WithResourceSetup(axiom.WithSetupFailure(axiom.SetupFailureModeRetry)),
+		)
+
+		var events []axiom.Event
+		release := make(chan struct{})
+		sink := func(e axiom.Event) {
+			if e.Type == axiom.EventTypeResourceSetupFailed {
+				<-release
+			}
+			events = append(events, e)
+		}
+		runner := axiom.NewRunner(
+			axiom.WithRunnerResources(db),
+			axiom.WithRunnerRuntime(axiom.WithRuntimeEventSink(sink)),
+		)
+
+		go func() {
+			_, err := db.TryGet(runner)
+			assert.ErrorIs(t, err, failure)
+		}()
+		synctest.Wait()
+
+		// A lookup during notification can read the failure without starting a retry.
+		_, err := db.TryGet(runner)
+		assert.ErrorIs(t, err, failure)
+		assert.Equal(t, 1, calls)
+		close(release)
+		synctest.Wait()
+
+		assert.Equal(t, 42, db.Get(runner))
+		requireEventTypes(t, events,
+			axiom.EventTypeResourceSetupStart,
+			axiom.EventTypeResourceSetupFailed,
+			axiom.EventTypeResourceSetupStart,
+			axiom.EventTypeResourceSetupFinish,
+		)
+	})
+}
+
+type goexitError struct{}
+
+func (goexitError) Error() string {
+	runtime.Goexit()
+	return ""
+}
+
 func TestResourceSetup_AbortedConstructor(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		mode       axiom.SetupFailureMode
+		err        error
 		panicValue any
 	}{
-		{"panic", axiom.SetupFailureModeCache, "offline"},
-		{"panic with retry", axiom.SetupFailureModeRetry, "offline"},
-		{"goexit", axiom.SetupFailureModeCache, nil},
-		{"goexit with retry", axiom.SetupFailureModeRetry, nil},
+		{name: "panic", mode: axiom.SetupFailureModeCache, panicValue: "offline"},
+		{name: "panic with retry", mode: axiom.SetupFailureModeRetry, panicValue: "offline"},
+		{name: "goexit", mode: axiom.SetupFailureModeCache},
+		{name: "goexit with retry", mode: axiom.SetupFailureModeRetry},
+		{name: "goexit in Error", mode: axiom.SetupFailureModeCache, err: goexitError{}},
+		{name: "goexit in Error with retry", mode: axiom.SetupFailureModeRetry, err: goexitError{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -176,6 +239,9 @@ func TestResourceSetup_AbortedConstructor(t *testing.T) {
 					}
 
 					<-release
+					if tc.err != nil {
+						return 0, nil, tc.err
+					}
 					if tc.panicValue == nil {
 						runtime.Goexit()
 					}
@@ -303,6 +369,26 @@ func TestResourceSetup_CopyAndJoin(t *testing.T) {
 			assert.Equal(t, tc.wantCalls, calls)
 		})
 	}
+}
+
+func TestResourceSetup_ReplacementPreservesCachedResults(t *testing.T) {
+	failure := errors.New("offline")
+	ready := func(*axiom.Runner) (any, func(), error) { return 42, nil, nil }
+	offline := func(*axiom.Runner) (any, func(), error) { return nil, nil, failure }
+	runner := axiom.NewRunner(
+		axiom.WithRunnerResource("api", ready),
+		axiom.WithRunnerResource("db", offline),
+	)
+
+	require.Equal(t, 42, axiom.MustResource[int](runner, "api"))
+	_, err := axiom.GetResource[int](runner, "db")
+	require.ErrorIs(t, err, failure)
+
+	axiom.WithResourcesMap(map[string]axiom.Resource{"api": offline, "db": ready})(&runner.Resources)
+
+	assert.Equal(t, 42, axiom.MustResource[int](runner, "api"))
+	_, err = axiom.GetResource[int](runner, "db")
+	assert.ErrorIs(t, err, failure)
 }
 
 func TestResourceSetup_CachedFailureStaysWithOriginalRunner(t *testing.T) {

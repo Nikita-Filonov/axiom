@@ -47,20 +47,17 @@ func resolveResource(runner *Runner, name string) (any, error) {
 }
 
 func (s *resourceSetup) run(runner *Runner, name string, resource Resource) {
-	r := &runner.Resources
-	returned := false
+	// Sinks can read the failure without starting the next attempt.
 	defer func() {
-		if !returned {
-			s.fail(r, name, fmt.Errorf("resource %q setup aborted", name))
+		r := &runner.Resources
+		if s.err != nil && r.options[name].setup.Failure == SetupFailureModeRetry {
+			r.mu.Lock()
+			delete(r.setups, name)
+			r.mu.Unlock()
 		}
 	}()
 
-	runner.Runtime.event(NewEvent(EventTypeResourceSetupStart, WithEventName(name)))
-	value, cleanup, err := resource(runner)
-	returned = true
-
-	if err != nil {
-		s.fail(r, name, fmt.Errorf("resource %q failed: %w", name, err))
+	if err := s.build(runner, name, resource); err != nil {
 		runner.Runtime.event(
 			NewEvent(
 				EventTypeResourceSetupFailed,
@@ -71,27 +68,38 @@ func (s *resourceSetup) run(runner *Runner, name string, resource Resource) {
 		return
 	}
 
-	s.value = value
+	runner.Runtime.event(NewEvent(EventTypeResourceSetupFinish, WithEventName(name)))
+}
 
+func (s *resourceSetup) build(runner *Runner, name string, resource Resource) error {
+	completed := false
+	defer func() {
+		if !completed {
+			s.err = fmt.Errorf("resource %q setup aborted", name)
+		}
+		close(s.done)
+	}()
+
+	runner.Runtime.event(NewEvent(EventTypeResourceSetupStart, WithEventName(name)))
+	value, cleanup, err := resource(runner)
+	if err != nil {
+		s.err = fmt.Errorf("resource %q failed: %w", name, err)
+	} else {
+		s.value = value
+		runner.Resources.store(name, value, cleanup)
+	}
+
+	completed = true
+	return err
+}
+
+func (r *Resources) store(name string, value any, cleanup func()) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	delete(r.setups, name)
 	r.cache[name] = value
 	if cleanup != nil {
 		r.cleanups = append(r.cleanups, newResourceCleanup(name, cleanup))
 	}
-	r.mu.Unlock()
-
-	close(s.done)
-	runner.Runtime.event(NewEvent(EventTypeResourceSetupFinish, WithEventName(name)))
-}
-
-func (s *resourceSetup) fail(r *Resources, name string, err error) {
-	s.err = err
-	if r.options[name].setup.Failure == SetupFailureModeRetry {
-		// Existing waiters keep this result. Only a new lookup can retry.
-		r.mu.Lock()
-		delete(r.setups, name)
-		r.mu.Unlock()
-	}
-	close(s.done)
 }

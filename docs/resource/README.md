@@ -171,8 +171,9 @@ runner := axiom.NewRunner(
 The current caller still receives the error or panic shown above. Use `GetResource` or
 `TryGet` to handle the error and continue. See the [runnable example](../policies#resource-setup).
 
-Registering a replacement by name replaces its setup policy too. Use the registration options
-when changing definitions. A direct assignment to `Resources.Registry` changes only the constructor.
+Registering a replacement by name replaces both the constructor and its setup policy.
+Assigning directly to `Resources.Registry` changes only the constructor.
+Neither operation clears a cached value or error. Register replacements before the first lookup.
 
 Existing calls without options still work. If you store a registration function in a variable
 with an explicit function type, add the trailing `...axiom.ResourceOption` to that type.
@@ -248,8 +249,8 @@ The resulting [join mode](../policies#resource-joins) applies to both inputs.
 - A constructor panic propagates to the caller. `runtime.Goexit` ends the calling goroutine.
   In both cases, waiters receive a `setup aborted` error. The same failure mode applies to the next lookup.
 - With `SetupFailureModeCache`, the error stays cached for the runner's lifetime.
-- With `SetupFailureModeRetry`, the next lookup starts a new setup. Existing waiters still receive
-  the original error.
+- With `SetupFailureModeRetry`, lookups during `resource.setup.failed` notification still receive
+  the original error. The first lookup after notification starts a new setup.
 - All successful callers share one cached instance. Axiom registers its cleanup once per runner.
 
 Resource values themselves must still be safe for the way tests use them. If parallel tests share a resource and mutate

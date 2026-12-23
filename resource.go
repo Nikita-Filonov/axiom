@@ -73,12 +73,12 @@ func WithResource(name string, resource Resource, options ...ResourceOption) Res
 
 // WithResourcesMap copies named definitions into Resources, replacing matching
 // names and resetting their setup policies without taking ownership of the map.
+// Cached values and errors are preserved.
 func WithResourcesMap(resources map[string]Resource) ResourcesOption {
 	return func(r *Resources) {
 		r.initRegistry()
 		for name, resource := range resources {
-			r.Registry[name] = resource
-			delete(r.options, name)
+			r.register(name, resource, resourceOptions{})
 		}
 	}
 }
@@ -93,7 +93,7 @@ func (r *Resources) register(name string, resource Resource, options resourceOpt
 	r.initRegistry()
 	r.Registry[name] = resource
 
-	if options.setup.Failure == "" {
+	if options == (resourceOptions{}) {
 		delete(r.options, name)
 		return
 	}
@@ -180,8 +180,8 @@ func (r *Resources) teardown(runner *Runner) {
 // Callers waiting on the same setup share its result. A successful value is
 // cached for the runner. A constructor panic or Goexit propagates to its
 // caller and gives waiters a setup error. Setup errors are cached unless
-// the resource uses [SetupFailureModeRetry]. Missing names and type
-// mismatches return errors.
+// the resource uses [SetupFailureModeRetry]. A retry can start after failure
+// notification ends. Missing names and type mismatches return errors.
 func GetResource[T any](runner *Runner, name string) (T, error) {
 	var zero T
 
