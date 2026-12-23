@@ -1,32 +1,37 @@
 # 📘 Parallel
 
-## 📑 Table of Contents
-
-- [Example](#example)
-- [Parallel With Retry](#parallel-with-retry)
-- [Suite-Level Parallelism](#suite-level-parallelism)
+`Parallel` controls whether Go can schedule a case alongside other parallel tests.
+Steps inside a case still run in the order the test calls them.
 
 ---
 
-`Parallel` controls whether a test runs in Go’s parallel mode. `Parallel` settings may be defined at `Runner`, `Case`,
-and registered `Suite` test level. Case-level settings override Runner-level settings for case execution.
+## 📑 Table of Contents
 
-Parallelism affects only test _scheduling_ and is fully compatible with metadata, fixtures, hooks, plugins, and retry
-logic.
+- [Overview](#overview)
+- [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
+- [Parallel with Retry](#parallel-with-retry)
+- [Suite-level parallelism](#suite-level-parallelism)
 
-A `Parallel` flag does **not** modify execution ordering inside a test — it only influences how Go schedules test cases
-relative to each other.
+---
 
-This model enables:
+## Overview
 
-- explicit opt-in parallel execution
-- predictable merging (`Case` > `Runner`)
-- consistent behavior across retries and subtests
-- parallel suite tests without sharing mutable suite runtime state
+- **Default** — cases run sequentially.
+- **Runner** — `WithRunnerParallel` sets the scheduling mode for all cases.
+- **Case** — `WithCaseParallel` enables or disables parallel execution for one case.
+- **Config** — `cfg.Parallel.Enabled` holds the effective setting for the current case.
+
+> **A parallel case can start its action after `RunCase` returns.** Use `t.Cleanup` on the parent test
+> or a [runner resource](../resource) for dependencies that must stay available until all cases finish.
 
 ---
 
 ## Example
+
+The runner enables parallel execution. The first case inherits that setting. The second case changes a
+process-wide environment variable, so it runs sequentially.
 
 ```go
 package example_test
@@ -41,7 +46,7 @@ import (
 func TestParallelExample(t *testing.T) {
 
 	// -------------------------------------------------------------------------
-	// Runner-level parallel (default for all tests)
+	// Runner-level defaults
 	// -------------------------------------------------------------------------
 
 	runner := axiom.NewRunner(
@@ -49,55 +54,119 @@ func TestParallelExample(t *testing.T) {
 	)
 
 	// -------------------------------------------------------------------------
-	// Case overrides Runner setting
+	// Case-level overrides
 	// -------------------------------------------------------------------------
 
-	c := axiom.NewCase(
-		axiom.WithCaseName("runs sequentially"),
+	read := axiom.NewCase(
+		axiom.WithCaseName("read settings"),
+	)
+
+	update := axiom.NewCase(
+		axiom.WithCaseName("update settings"),
+
+		// Setenv changes the environment for the entire process.
 		axiom.WithCaseParallel(axiom.WithParallelDisabled()),
 	)
 
-	runner.RunCase(t, c, func(cfg *axiom.Config) {
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
 
-		// Uses cfg.Parallel.Enabled inside the engine
-		fmt.Println("Parallel enabled:", cfg.Parallel.Enabled)
+	// Go pauses this subtest until the parent test function returns.
+	runner.RunCase(t, read, func(cfg *axiom.Config) {
+		fmt.Printf("%s: parallel=%t\n", cfg.Case.Name, cfg.Parallel.Enabled)
+	})
 
-		cfg.Step("work", func() {
-			fmt.Println("performing work...")
-		})
+	// This subtest runs immediately and restores REGION during cleanup.
+	runner.RunCase(t, update, func(cfg *axiom.Config) {
+		cfg.T().Setenv("REGION", "eu")
+		fmt.Printf("%s: parallel=%t\n", cfg.Case.Name, cfg.Parallel.Enabled)
 	})
 }
-
 ```
+
+**Expected result**
+
+| Case              | Setting          | When the action runs                                            |
+|-------------------|------------------|-----------------------------------------------------------------|
+| `update settings` | `parallel=false` | First, while the parallel subtest is paused.                    |
+| `read settings`   | `parallel=true`  | After `TestParallelExample` returns and Go resumes the subtest. |
 
 ---
 
-## Parallel With Retry
+## Configuration
 
-When a Case enables both Parallel and Retry, Axiom applies `t.Parallel()` once to the Case wrapper. Retry attempts then
-run sequentially inside that wrapper, so Axiom receives the result of one attempt before deciding whether to start the
-next:
+Both `WithRunnerParallel` and `WithCaseParallel` accept the same options.
+The flags below show a new case's settings before merging with the runner.
+
+| Option                   | `Enabled` | `EnabledSet` | Behavior                                                 |
+|--------------------------|-----------|--------------|----------------------------------------------------------|
+| No option                | `false`   | `false`      | Inherit the runner's setting.                            |
+| `WithParallelEnabled()`  | `true`    | `true`       | Allow Go to schedule the case in parallel.               |
+| `WithParallelDisabled()` | `false`   | `true`       | Run the case sequentially, even under a parallel runner. |
+
+### Merge semantics
+
+`Parallel.Join` uses `EnabledSet` to distinguish an omitted setting from an explicit `false`.
+
+- Omit `WithCaseParallel` to follow the runner's default.
+- Enable or disable parallel execution explicitly to override that default for one case.
+- Disabling parallel execution on a case leaves its parent unchanged. `Setenv` requires the test and
+  all its ancestors to be sequential.
+
+---
+
+## Lifecycle
+
+Axiom uses Go's native `t.Parallel()` scheduling. The example runs in the following order.
 
 ```text
-parallel case
-├── attempt 1
-├── attempt 2
-└── attempt 3
+TestParallelExample
+├── read settings   → pause
+├── update settings → run → cleanup
+├── parent function returns
+├── read settings   → resume → run → cleanup
+└── parent cleanup
 ```
 
-Different parallel Cases can overlap, while hooks, plugins, Config, local fixtures, and fixture cleanup remain scoped to
-each concrete attempt.
-
-A failure reported to Go's `testing.T` cannot be erased. A later successful attempt stops further retries, but the
-earlier failure remains part of the final test result.
+- Go controls when parallel tests resume and how many run together.
+- Each attempt gets its own [Config](../config), local state and [fixtures](../fixture).
+- [Hooks](../hooks) on different attempts can overlap. Shared callbacks and resources must support concurrent use.
 
 ---
 
-## Suite-Level Parallelism
+## Parallel with Retry
 
-Suite-level parallelism is intentionally separate from Runner/Case parallelism.
+When a parallel case allows multiple attempts, Axiom schedules the case container once.
+Its attempts run sequentially, while other cases can make progress independently.
 
-Use `NewSuiteFactory` with `WithSuiteConfigParallel` when every registered suite test should run in parallel:
+```text
+parent test
+├── case A → attempt 1 → retry delay → attempt 2
+└── case B → attempt 1
+```
+
+Use `WithRunnerParallel` or `WithCaseParallel` when combining parallelism with [Retry](../retry#parallel-cases).
+A manual `cfg.T().Parallel()` can leave a pending attempt that Axiom cannot retry.
+If any attempt fails, `go test` fails even when a later attempt passes.
+
+---
+
+## Suite-level parallelism
+
+Suite scheduling controls which registered methods may overlap. Case scheduling controls the calls
+to `RunCase` inside those methods.
+
+| Scope                      | Option                      | Effect                                           |
+|----------------------------|-----------------------------|--------------------------------------------------|
+| All registered suite tests | `WithSuiteConfigParallel()` | Run each registered test in parallel.            |
+| One registered suite test  | `WithSuiteTestParallel()`   | Enable parallel execution for that registration. |
+
+Both options require `NewSuiteFactory`. The factory creates a fresh suite instance for each registered test.
+`NewSuite` reuses one instance and panics if given either parallel option.
+
+Using `UsersSuite` from the [minimal suite example](../suite#minimal-example), replace `TestUsersSuite`
+with the following function to run both methods in parallel.
 
 ```go
 func TestUsersSuite(t *testing.T) {
@@ -113,7 +182,7 @@ func TestUsersSuite(t *testing.T) {
 }
 ```
 
-Use `WithSuiteTestParallel` when only one registered suite test should run in parallel:
+To run only the login method in parallel, omit `WithSuiteConfigParallel()` and replace its registration.
 
 ```go
 suite.Test(
@@ -123,12 +192,5 @@ suite.Test(
 )
 ```
 
-Parallel suite tests require `NewSuiteFactory`. The regular `NewSuite` constructor uses one suite instance and stays
-sequential so `SubT`, `Runner`, and any suite fields are not shared across parallel suite methods by accident.
-
-Hooks keep the same lifecycle:
-
-- `BeforeAll` and `AfterAll` run once per runner
-- `BeforeTest` and `AfterTest` run for each case attempt
-- test-level hooks may run concurrently when suite tests or cases are parallel
-- runner resources shared by parallel tests must be safe for concurrent use
+`BeforeAll` and `AfterAll` still run once per runner. `BeforeTest` and `AfterTest` run for each executing
+case attempt. See [parallel suite tests](../suite#parallel-suite-tests) for the full lifecycle.
