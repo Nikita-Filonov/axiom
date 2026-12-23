@@ -1,0 +1,120 @@
+# 📘 Allure Configuration
+
+Choose where to write results, set shared Allure options and control how case metadata appears in the report.
+
+[Plugin overview](../README.md)
+
+---
+
+## 📑 Table of Contents
+
+- [Output directory](#output-directory)
+- [Plugin options](#plugin-options)
+- [Case metadata](#case-metadata)
+- [Attachments](#attachments)
+
+---
+
+## Output directory
+
+The default writer saves result files and attachments in `./allure-results` relative to the test
+binary's working directory. For several packages, use an absolute path so they write to the same directory.
+
+```sh
+ALLURE_RESULTS_DIR="$PWD/allure-results" go test -count=1 ./...
+```
+
+`-count=1` runs the tests again so they produce fresh files. Use a separate directory for each run
+if you want to keep earlier results.
+
+---
+
+## Plugin options
+
+`testallure.Plugin(options ...allure.Option)` accepts options from
+`github.com/allure-framework/allure-go/commons/gotest`. Import that package as `allure`.
+This runner adds a label to every result and supplies shared Axiom metadata.
+
+```go
+runner := axiom.NewRunner(
+	axiom.WithRunnerPlugins(
+		testallure.Plugin(allure.WithLabel("service", "auth-service")),
+	),
+	axiom.WithRunnerMeta(
+		axiom.WithMetaEpic("authentication"),
+		axiom.WithMetaOwner("auth-team"),
+	),
+)
+```
+
+[`BuildAllureOptions`](../builder.go) reads the case and its merged metadata at the start of the
+attempt. The plugin passes those options to `allure.Wrap` first, followed by your options in order.
+
+- `allure.WithLabel` and `allure.WithTag` append entries. Repeated names can produce multiple labels.
+- `allure.WithDisplayName` and `allure.WithDescription` replace the corresponding case text.
+- `allure.WithWriter` supplies a custom writer in place of the default filesystem writer.
+
+---
+
+## Case metadata
+
+Use this case with the runner above and the [login test body](../README.md#example).
+
+```go
+c := axiom.NewCase(
+	axiom.WithCaseID("AUTH-001"),
+	axiom.WithCaseName("user can log in"),
+	axiom.WithCaseDescription("Sign in with valid credentials."),
+	axiom.WithCaseMeta(
+		axiom.WithMetaFeature("login"),
+		axiom.WithMetaStory("valid credentials"),
+		axiom.WithMetaSeverity(axiom.SeverityCritical),
+		axiom.WithMetaTag("smoke"),
+		axiom.WithMetaLabel("component", "auth-service"),
+		axiom.WithMetaIssue("https://issues.example.com/AUTH-42"),
+		axiom.WithMetaTestCase("https://tms.example.com/cases/101"),
+	),
+)
+```
+
+**Expected result**
+
+The case inherits the `authentication` epic and `auth-team` owner. Allure also receives the
+`service` label from the plugin and the `component` label from the case.
+
+| Axiom field                                                  | Allure result                      |
+|--------------------------------------------------------------|------------------------------------|
+| `Case.ID`                                                    | `ALLURE_ID` label and `testCaseId` |
+| `Case.Name`, `Case.Description`                              | Display name and description       |
+| `Meta.Epic`, `Meta.Feature`, `Meta.Story`                    | Behavior hierarchy                 |
+| `Meta.ParentSuite`, `Meta.Suite`, `Meta.SubSuite`            | Suite hierarchy                    |
+| `Meta.Owner`, `Meta.Severity`, `Meta.Layer`, `Meta.Platform` | Corresponding labels               |
+| `Meta.Tags`                                                  | One `tag` label per entry          |
+| `Meta.Labels`                                                | Custom labels in sorted key order  |
+| `Meta.Issues`, `Meta.TestCases`                              | Links of type `issue` and `tms`    |
+
+See [metadata merging](../../../docs/meta#merge-semantics) for runner and case precedence.
+
+### Issue and TMS links
+
+The plugin skips empty entries and uses each remaining string as both the link name and URL.
+`allure-go` leaves identifiers such as `AUTH-42` unchanged. Supply the full URL for a clickable link.
+
+---
+
+## Attachments
+
+Call `cfg.Artefact` inside a step to attach data to that step. Outside a step, the attachment
+belongs to the test. The [login example](../README.md#example) shows the JSON case.
+
+| Axiom constructor  | Allure content type        |
+|--------------------|----------------------------|
+| `NewJSONArtefact`  | `application/json`         |
+| `NewTextArtefact`  | `text/plain`               |
+| `NewBytesArtefact` | `application/octet-stream` |
+
+Pass the Go value directly to `NewJSONArtefact`. It encodes the value itself. Passing pre-encoded
+`[]byte` would produce a base64 string in the JSON file.
+
+The plugin ignores unsupported [artefact types](../../../docs/artefact). If a supported artefact
+arrives without an active Allure context, the plugin logs a warning and drops the attachment.

@@ -1,139 +1,52 @@
-# 🟣 Allure Plugin (`testallure`)
+# 📘 Allure Plugin (`testallure`)
+
+`testallure` writes one Allure result per selected Axiom attempt using the official
+[allure-go](https://github.com/allure-framework/allure-go) `commons/gotest` integration.
 
 ---
 
 ## 📑 Table of Contents
 
 - [Overview](#overview)
-- [What the plugin does](#what-the-plugin-does)
-  - [Execution model](#execution-model)
-  - [Current limitations](#current-limitations)
 - [Installation](#installation)
-- [Reporting assertion failures](#reporting-assertion-failures)
 - [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
+- [Documentation](#documentation)
 
 ---
 
 ## Overview
 
-Generates Allure reports by projecting Axiom runtime events into the Allure execution model using
-the official [`allure-framework/allure-go`](https://github.com/allure-framework/allure-go)
-`commons/gotest` integration.
+- **Default** — results and attachments go to `./allure-results`.
+- **Runner** — use `WithRunnerPlugins` to report all cases on a runner.
+- **Case** — use `WithCasePlugins` to report one case.
+- **Config** — use `cfg.Step`, `cfg.Setup`, `cfg.Teardown` and `cfg.Artefact` to build the report.
 
-The plugin integrates with the Axiom runtime and automatically maps:
-
-- test execution → Allure tests
-- steps → Allure steps
-- metadata → Allure labels, tags, severity, issue and TMS links
-- artefacts → Allure attachments
-
-The plugin does not change test logic — it only observes and decorates execution.
-
----
-
-## What the plugin does
-
-The plugin projects Axiom runtime events into Allure:
-
-- wraps each test attempt in `allure.Wrap(...)`
-- wraps each `cfg.Step(...)` in an Allure step
-- reports each `cfg.Setup(...)` and `cfg.Teardown(...)` as an Allure step
-- converts Axiom metadata into Allure options
-- attaches JSON, text and binary artefacts to the current test
-
-### Execution model
-
-The official `commons/gotest` API uses an explicit per-test Allure context. The plugin keeps that
-context isolated inside each Axiom attempt, including parallel cases and retries.
-
-The context remains active for `BeforeTest`, the test action, `AfterTest`, and fixture cleanup. Final
-artefacts emitted by cleanup are therefore written before the Allure result closes. A cleanup can call
-`cfg.Teardown(...)` when it should appear as a named teardown step; attachments emitted inside that call
-belong to the step.
-
-Every retry attempt produces a separate Allure result. Attempts with the same Axiom Case ID share
-the same Allure test case and history IDs, allowing Allure to group them as retries.
-
-### Current limitations
-
-- **Concurrent steps:** parallel Cases are supported, but Steps within one Case must execute
-  synchronously. `commons/gotest` maintains one Step stack per test result.
-- **Background goroutines:** all test goroutines must finish before the test action returns. Events
-  emitted after completion cannot be attached to the closed result.
-- **Fixtures:** `commons/gotest` does not expose high-level before/after fixture helpers. Calls to
-  `cfg.Setup(...)` and `cfg.Teardown(...)`, including calls made by fixture setup or cleanup, therefore
-  appear as regular Steps.
-- **Skips and exclusions:** both a runtime skip and `axiom.WithCaseSkip(...)` enter the Allure lifecycle and produce
-  a `skipped` result. Filter exclusions (`cfg.Attempt.Exclude`, including `testtags`) never enter it and produce no result.
-  A declarative skip executes no test hooks or body. Remove any separate `case.skip` result-creation workaround to
-  avoid duplicates. See the core [execution contract](../../docs/execution).
-- **Issue and TMS links:** `Meta.Issues` and `Meta.TestCases` are emitted with the standard `issue`
-  and `tms` types. Their identifiers are stored as raw URLs because `allure-go` does not implement
-  link-pattern expansion; vanilla Allure reports therefore do not turn them into full links.
+> **Register the plugin once per case.** Installing it on both the runner and the case calls
+> `allure.Wrap` twice on the same Go subtest, which fails the test.
 
 ---
 
 ## Installation
 
-The plugin is distributed as a regular Go module and installed using standard Go tooling.
+Axiom and the plugin are versioned independently. Run this command from your Go module.
 
-Add the plugin dependency using `go get`:
-
-```shell
-go get github.com/Nikita-Filonov/axiom@v1.18.0 github.com/Nikita-Filonov/axiom/plugins/testallure@v0.36.0
+```sh
+go get github.com/Nikita-Filonov/axiom@v1.24.0 github.com/Nikita-Filonov/axiom/plugins/testallure@v0.47.0
 ```
-
-This will add the plugin to your `go.mod` file:
-
-```text
-require (
-	github.com/Nikita-Filonov/axiom v1.18.0
-	github.com/Nikita-Filonov/axiom/plugins/testallure v0.36.0
-)
-```
-
-Each plugin is versioned independently from the Axiom core.
-
----
-
-## Reporting assertion failures
-
-`commons/gotest` records a failure message only when the failure goes through the Allure context or a
-panic. Assertion libraries like `testify` fail via `*testing.T` directly (`t.Errorf` + `t.FailNow`), so
-Allure marks the step failed but stores no message or stack.
-
-`testallure.T(cfg)` bridges that: use it in place of the raw `*testing.T` and failures are mirrored
-into the active Allure result. It requires `testallure.Plugin` to be installed, and works with both
-`testify` (`require.TestingT` / `assert.TestingT`) and `gomega` (`gomega.types.GomegaTestingT`):
-
-```go
-// testify
-req := require.New(testallure.T(cfg))
-req.Equal(expected, actual, "values must match")
-
-// gomega — including async Eventually/Consistently
-g := gomega.NewWithT(testallure.T(cfg))
-g.Eventually(fetch, "60s", "1s").Should(gomega.BeTrue(), "record must appear")
-```
-
-On failure it stores the assertion message as the Allure status message (with the stack inlined),
-attaches the stack as a plain-text `Stacktrace`, and keeps the status `failed`.
-
-Options (both on by default): `WithInlineStack(bool)`, `WithStackAttachment(bool)`, plus
-`WithStackAttachmentName(string)`.
-
-> The native Allure `Trace` field is not filled: `commons/gotest` sets it only on a panic (which forces
-> `broken`), so the stack is delivered via the message and the attachment instead.
 
 ---
 
 ## Example
 
+The login case attaches a simulated response to the step that checks it.
+Save the example as `login_test.go` and run `go test -count=1 login_test.go`.
+
 ```go
 package example_test
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/Nikita-Filonov/axiom"
@@ -142,60 +55,104 @@ import (
 
 func TestAllureExample(t *testing.T) {
 
-	// Enable Allure reporting
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
 	runner := axiom.NewRunner(
-		axiom.WithRunnerPlugins(
-			testallure.Plugin(),
-		),
+		axiom.WithRunnerPlugins(testallure.Plugin()),
 	)
+
+	// -------------------------------------------------------------------------
+	// Case metadata
+	// -------------------------------------------------------------------------
 
 	c := axiom.NewCase(
-		axiom.WithCaseName("user can login"),
-
-		// Test metadata is automatically mapped to Allure
+		axiom.WithCaseID("AUTH-001"),
+		axiom.WithCaseName("user can log in"),
 		axiom.WithCaseMeta(
-			axiom.WithMetaEpic("authentication"),
-			axiom.WithMetaOwner("auth-team"),
 			axiom.WithMetaFeature("login"),
-			axiom.WithMetaStory("valid credentials"),
 			axiom.WithMetaSeverity(axiom.SeverityCritical),
 			axiom.WithMetaTag("smoke"),
-			axiom.WithMetaLabel("component", "auth-service"),
 		),
 	)
 
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
+
 	runner.RunCase(t, c, func(cfg *axiom.Config) {
-		cfg.Setup("prepare test data", func() {
-			// Appears in Allure as a step
-		})
-
-		cfg.Step("prepare request", func() {
-			// This step appears as an Allure step
-		})
-
-		cfg.Step("send request", func() {
-			// Nested execution is automatically tracked
-		})
+		response := map[string]string{"status": "ok", "user": "demo"}
 
 		cfg.Step("validate response", func() {
+			// Keep the response in the report even if the status check fails.
+			attachment, err := axiom.NewJSONArtefact("response.json", response)
+			if err != nil {
+				testallure.T(cfg).Fatalf("encode response: %v", err)
+			}
+			cfg.Artefact(attachment)
 
-			// Emit an artefact into the runtime.
-			// The Allure plugin observes this event and attaches it to the test.
-			payload, _ := json.Marshal(map[string]any{
-				"status": "ok",
-				"user":   "demo",
-			})
-
-			artefact, _ := axiom.NewJSONArtefact("response.json", payload)
-			cfg.Artefact(artefact)
-		})
-
-		cfg.Teardown("cleanup test data", func() {
-			// Appears in Allure as a step
+			if response["status"] != "ok" {
+				testallure.T(cfg).Errorf("unexpected login status: %s", response["status"])
+			}
 		})
 	})
 }
 ```
 
-By default, results are written to `./allure-results`. Set `ALLURE_RESULTS_DIR` to select another
-directory.
+**Expected result**
+
+The test passes. The result file in `allure-results/` links to a JSON attachment containing the response.
+
+```text
+user can log in  [passed]
+├── feature: login, severity: critical, tag: smoke
+└── validate response  [passed]
+    └── response.json
+```
+
+---
+
+## Configuration
+
+Set `ALLURE_RESULTS_DIR` to change the output directory. Pass shared Allure options to
+`testallure.Plugin(...)` and describe individual cases with [metadata](../../docs/meta).
+
+### What the plugin does
+
+| Axiom input                     | Allure output                               |
+|---------------------------------|---------------------------------------------|
+| Case ID, name and description   | Test identity and display text              |
+| Metadata                        | Labels, tags, severity, issue and TMS links |
+| Steps, setup and teardown       | Named steps, including nested steps         |
+| JSON, text and binary artefacts | Attachments on the active step or test      |
+
+### Reporting assertion failures
+
+Pass `testallure.T(cfg)` to Testify or Gomega to include the failure message and stack in the report.
+See [assertion examples](docs/ASSERTIONS.md).
+
+---
+
+## Lifecycle
+
+Each attempt has its own Allure context, including retries and parallel cases.
+
+### Execution model
+
+The result stays open through `BeforeTest`, the body, `AfterTest` and fixture cleanup.
+A [skip](../../docs/skip) produces a `skipped` result. A [filter exclusion](../../docs/execution#filter-exclusion)
+produces no result.
+
+### Current limitations
+
+Run steps synchronously within an attempt. Finish background work before the test body returns.
+Use [fixture cleanup](docs/LIFECYCLE.md#fixture-cleanup) for final attachments.
+
+---
+
+## Documentation
+
+- [Configuration](docs/CONFIGURATION.md) — output paths, plugin options, metadata, links and attachments.
+- [Lifecycle](docs/LIFECYCLE.md) — setup, cleanup, retries, parallel cases, skips and exclusions.
+- [Assertions](docs/ASSERTIONS.md) — Testify, Gomega, failure messages and stack traces.
