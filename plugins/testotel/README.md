@@ -1,114 +1,56 @@
-# 🔭 OpenTelemetry Plugin (`testotel`)
+# 📘 OpenTelemetry Plugin (`testotel`)
+
+`testotel` records Axiom attempts as OpenTelemetry spans using your tracer provider.
+Use [testtracing](../testtracing) to inspect raw Axiom events in memory.
 
 ---
 
 ## 📑 Table of Contents
 
 - [Overview](#overview)
-- [What the plugin exports](#what-the-plugin-exports)
-- [Trace context](#trace-context)
-- [Configuration and lifetime](#configuration-and-lifetime)
 - [Installation](#installation)
 - [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
+- [Documentation](#documentation)
 
 ---
 
 ## Overview
 
-`testotel` records Axiom test attempts as OpenTelemetry spans. It is a separate
-Go module; Axiom core has no OpenTelemetry dependency. The plugin uses the
-caller’s tracer provider and does not create an SDK, exporter, collector, or
-backend. Existing OpenTelemetry setup can send the spans to any compatible
-destination.
+- **Default** — the plugin uses the global OpenTelemetry tracer provider.
+- **Runner** — register `Plugin()` with `WithRunnerPlugins` to trace every selected attempt.
+- **Case** — use `WithCasePlugins` to trace one case.
+- **Config** — pass `testotel.Context(cfg)` to instrumented clients to create child spans.
 
-This plugin complements [testtracing](../testtracing), which keeps raw Axiom
-events in memory. `testotel` translates selected lifecycle events to telemetry
-for an external tracing pipeline.
-
----
-
-## What the plugin exports
-
-- One `axiom.test` span per attempt, including retries. All attempts in one
-  `RunCase` share the `axiom.execution.id` attribute and have distinct
-  `axiom.execution.attempt` numbers. The span starts when the attempt runs and
-  ends after its `testing.T.Cleanup` callbacks.
-- A policy skip creates one span marked `skipped` for its fresh, one-based
-  attempt, including when parallel retry settings are present. A passing attempt
-  is marked `passed`; a failing attempt is marked `failed` and gets OTel error
-  status.
-- Step, setup, teardown, and fixture lifecycle events become span events.
-  Their names are exported as `axiom.event.name` when present. Case ID, case
-  name, and Go test name are span attributes.
-
-The plugin **does not export** event messages, log bodies, assertion text,
-artefact content, or skip reasons. These may contain secrets. Case IDs and
-names, Go test names, and step and fixture names **are** exported, so avoid
-putting secrets in them. Runner-wide `BeforeAll`/`AfterAll` events and resource
-operations are outside the attempt's Config and are not captured.
-
-`testotel` currently exports traces only. It uses `axiom.*` attributes because
-OpenTelemetry's [test attributes](https://opentelemetry.io/docs/specs/semconv/registry/attributes/test/)
-are still marked Development. The plugin does not infer a flaky run outcome;
-each attempt has its own result. Use [teststats](../teststats) for run-level
-flaky classification and counts.
-
-Status is read when the attempt's final cleanup runs. A failure that Go reports
-only afterward, such as some cleanup panics or race-detector failures, cannot
-change an already ended span. Go's test result remains authoritative.
-
----
-
-## Trace context
-
-Call `testotel.Context(cfg)` inside a test, hook, or fixture to get the active
-attempt span's `context.Context`. Pass it to instrumented HTTP clients,
-database calls, or other operations to make their spans children of the test
-span. If no attempt is active, it returns `cfg.Context.Raw`, or
-`context.Background()` when that field is unset. A nil Config panics.
-
-The plugin leaves `cfg.Context.Raw`, `DB`, `MQ`, and `RPC` unchanged. Merely
-installing it does not propagate trace context through outgoing requests; the
-test must pass the returned context. Cross-process correlation also requires
-the client's instrumentation and propagation setup.
-
----
-
-## Configuration and lifetime
-
-Register `testotel.Plugin()` in `axiom.WithRunnerPlugins(...)` or
-`axiom.WithCasePlugins(...)`. By default it uses the global OTel tracer
-provider. Configure the SDK before creating the plugin, or pass a provider
-explicitly with `testotel.WithTracerProvider(provider)`. A nil option or
-provider panics. Reapplying the plugin to one Config does not duplicate its
-span.
-
-The caller owns the provider. Flush and shut it down after the test suite has
-finished, usually in `TestMain`. The plugin never shuts down a provider it did
-not create. If no recording provider is configured, the global provider may
-produce no exported spans.
+> **Your application owns the provider.** Configure a recording provider before creating the plugin.
+> The default global provider may produce no exported spans.
 
 ---
 
 ## Installation
 
-The plugin is an independently versioned Go module. Install it with standard
-Go tooling:
+Axiom and the plugin are versioned independently. Run this command from your Go module.
 
-```shell
-go get github.com/Nikita-Filonov/axiom/plugins/testotel
+```sh
+go get github.com/Nikita-Filonov/axiom@v1.24.0 github.com/Nikita-Filonov/axiom/plugins/testotel@v0.8.0
+```
+
+The example also imports the OpenTelemetry SDK and its in-memory span recorder.
+
+```sh
+go get go.opentelemetry.io/otel/sdk/trace/tracetest@v1.44.0
 ```
 
 ---
 
 ## Example
 
-The SDK and exporter belong to the test application. This example uses a
-span recorder for local inspection; replace it with an OTLP exporter when
-connecting to a collector. See the [runnable example](example_test.go).
+The test records spans in memory without a collector. Save it as `otel_test.go` and run
+`go test -v -count=1 otel_test.go`. See also the [runnable example](example_test.go).
 
 ```go
-package testotel_test
+package example_test
 
 import (
 	"context"
@@ -121,7 +63,11 @@ import (
 )
 
 func TestTracedCase(t *testing.T) {
-	// This in-memory recorder stands in for an exporter.
+
+	// -------------------------------------------------------------------------
+	// Local tracer provider
+	// -------------------------------------------------------------------------
+
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
@@ -132,13 +78,23 @@ func TestTracedCase(t *testing.T) {
 		}
 	})
 
-	// Installing the plugin on the Runner traces every case attempt it runs.
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
 	runner := axiom.NewRunner(
 		axiom.WithRunnerPlugins(
 			testotel.Plugin(testotel.WithTracerProvider(provider)),
 		),
 	)
-	runner.RunCase(t, axiom.NewCase(axiom.WithCaseName("request works")), func(cfg *axiom.Config) {
+
+	c := axiom.NewCase(axiom.WithCaseName("request works"))
+
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
+
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
 		// Pass the attempt context to instrumented clients. This child span
 		// stands in for a span created by an HTTP or database client.
 		ctx := testotel.Context(cfg)
@@ -149,9 +105,79 @@ func TestTracedCase(t *testing.T) {
 		cfg.Step("check response", func() {})
 	})
 
-	// RunCase waits for the attempt's cleanup, so both spans have ended.
-	if got := len(recorder.Ended()); got != 2 {
-		t.Fatalf("got %d completed spans, want 2", got)
+	// -------------------------------------------------------------------------
+	// Completed spans
+	// -------------------------------------------------------------------------
+
+	// This sequential case has already run its cleanups.
+	spans := recorder.Ended()
+	if len(spans) != 2 {
+		t.Fatalf("got %d completed spans, want 2", len(spans))
+	}
+
+	for _, span := range spans {
+		t.Log(span.Name())
 	}
 }
 ```
+
+**Expected result**
+
+The test logs `request` first and `axiom.test` second. The recorder shows the child span
+and the two step events on the test span.
+
+```text
+axiom.test  [passed]
+├── request  (child span)
+├── step.start   check response
+└── step.finish  check response
+```
+
+---
+
+## Configuration
+
+The plugin is a separate Go module. Axiom core has no OpenTelemetry dependency.
+
+### Configuration and lifetime
+
+| Registration                                             | Tracer provider                                     |
+|----------------------------------------------------------|-----------------------------------------------------|
+| `testotel.Plugin()`                                      | The global provider configured by your application. |
+| `testotel.Plugin(testotel.WithTracerProvider(provider))` | The provider passed to this plugin.                 |
+
+A nil option or provider panics. Reapplying the plugin to the same config creates no extra span.
+
+For an external collector, replace the in-memory recorder with a processor and an OTLP exporter.
+Your application configures the SDK, exporter and destination. Flush and shut down the provider
+after all tests finish, usually in `TestMain`.
+
+### Trace context
+
+Pass `testotel.Context(cfg)` explicitly to the client. The plugin leaves `cfg.Context.Raw`,
+`DB`, `MQ` and `RPC` unchanged.
+
+---
+
+## Lifecycle
+
+The plugin starts one `axiom.test` span per attempt and ends it during native cleanup.
+Retries share an execution ID. Each span has its own attempt number and result.
+
+### What the plugin exports
+
+- Case identity, Go test name and attempt status as span attributes.
+- Step, setup, teardown and fixture lifecycle events with their names.
+- A `skipped` span for a policy skip. Filter exclusions produce no span.
+
+Keep secrets out of exported names and IDs. Messages, logs, assertion text, artefact content
+and skip reasons stay out of the trace.
+
+Use [teststats](../teststats) to classify a run across retries. The trace records each attempt separately.
+
+---
+
+## Documentation
+
+- [Trace context](docs/TRACE-CONTEXT.md) — child spans, context fallback and propagation across services.
+- [Lifecycle](docs/LIFECYCLE.md) — attempt identity, span events, exported attributes and final status.

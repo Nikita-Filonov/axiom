@@ -1,103 +1,47 @@
-# ⏱ Timeout Plugin (`testtimeout`)
+# 📘 Timeout Plugin (`testtimeout`)
+
+`testtimeout` fails a slow attempt when it exceeds its wall-clock budget.
+The global `go test -timeout` still applies to the whole test binary.
 
 ---
 
 ## 📑 Table of Contents
 
 - [Overview](#overview)
-- [What the plugin does](#what-the-plugin-does)
-- [Configuration](#configuration)
-- [Environment variables](#environment-variables)
-- [Semantics and caveats](#semantics-and-caveats)
 - [Installation](#installation)
 - [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
+- [Documentation](#documentation)
 
 ---
 
 ## Overview
 
-Enforces a per-case wall-clock deadline. When a case runs longer than the configured budget the plugin fails it with a
-readable message instead of letting it hang until the global `go test -timeout` kills the whole binary.
+- **Default** — without a positive timeout the plugin installs no wrapper.
+- **Runner** — set a budget for every attempt with `WithRunnerPlugins`.
+- **Case** — use `WithCasePlugins` to limit a single case.
+- **Config** — enable `WithContextDeadline()` to pass the deadline to `Raw`, `DB`, `MQ` and `RPC`.
 
-The plugin decorates execution through a test wrap. It does not change test logic and is a no-op when no timeout is
-configured, so it is safe to install unconditionally.
-
----
-
-## What the plugin does
-
-At runtime, for every running attempt, the plugin:
-
-- runs the test body under a wall-clock timer
-- on timeout, marks the case as failed with a clear message (`testtimeout: case exceeded <budget>`)
-- attaches a full goroutine dump as an artefact (enabled by default) so the hang can be diagnosed
-- optionally gives the attempt's contexts the same deadline and cancels them when the attempt finishes
-- re-raises any panic from the body on the test goroutine, preserving Axiom's lifecycle panic handling
-
-Without `WithContextDeadline()`, a case that finishes within the budget has no observable change.
-Declarative skips are forwarded directly on the test goroutine without timers, workers, or derived deadlines.
-Filter-excluded cases never enter the wrapper.
-
----
-
-## Configuration
-
-The plugin is configured with functional options:
-
-- `WithTimeout(d)` — the per-case wall-clock budget. A non-positive value disables the plugin.
-- `WithContextDeadline()` — give the attempt's Raw, DB, MQ, and RPC contexts the same deadline as `WithTimeout(d)`; disabled by default.
-- `WithoutGoroutineDump()` — do not attach the goroutine dump artefact on timeout.
-- `WithMessage(msg)` — override the default failure message.
-- `ConfigFromEnv()` — read the budget from the environment.
-
----
-
-## Environment variables
-
-- `AXIOM_TEST_TIMEOUT` — per-case budget parsed with `time.ParseDuration` (for example `5s`, `500ms`).
-
-An empty or invalid value leaves the current timeout unchanged.
-
-```shell
-export AXIOM_TEST_TIMEOUT=10s
-```
-
----
-
-## Semantics and caveats
-
-- `WithTimeout(d)` marks the attempt as failed after `d`. Its goroutine may keep running.
-- The continuing body keeps its prepared `cfg.Attempt`; final status is delivered separately to attempt sinks and
-  does not mutate that Config.
-- `WithContextDeadline()` gives `Raw`, `DB`, `MQ`, and `RPC` that same deadline, measured from the start of the attempt
-  (after any parallel-test pause). Earlier parent deadlines still apply.
-- The contexts are canceled when the attempt finishes or times out. This is a limit for the whole attempt, not a fresh
-  timeout for each DB, MQ, or RPC call. Operations that ignore cancellation may keep running.
+> **A timeout fails the attempt.** Its goroutine can keep running. Pass the attempt contexts
+> to operations that support cancellation.
 
 ---
 
 ## Installation
 
-The plugin is distributed as a regular Go module and installed using standard Go tooling.
+Axiom and the plugin are versioned independently. Run this command from your Go module.
 
-```shell
-go get github.com/Nikita-Filonov/axiom@v1.20.0 github.com/Nikita-Filonov/axiom/plugins/testtimeout@v0.14.0
+```sh
+go get github.com/Nikita-Filonov/axiom@v1.24.0 github.com/Nikita-Filonov/axiom/plugins/testtimeout@v0.19.0
 ```
-
-This will add the plugin to your `go.mod` file:
-
-```text
-require (
-	github.com/Nikita-Filonov/axiom v1.20.0
-	github.com/Nikita-Filonov/axiom/plugins/testtimeout v0.14.0
-)
-```
-
-Each plugin is versioned independently from the Axiom core.
 
 ---
 
 ## Example
+
+The runner allows five seconds per attempt. Save the example as `timeout_test.go` and run
+`go test -v -count=1 timeout_test.go` with `AXIOM_TEST_TIMEOUT` unset.
 
 ```go
 package example_test
@@ -112,25 +56,105 @@ import (
 
 func TestTimeoutExample(t *testing.T) {
 
-	// Fail any case that runs longer than 5 seconds.
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
 	runner := axiom.NewRunner(
 		axiom.WithRunnerPlugins(
 			testtimeout.Plugin(
 				testtimeout.WithTimeout(5*time.Second),
-				testtimeout.WithContextDeadline(), // optional: cancel attempt contexts at the same deadline
-				testtimeout.ConfigFromEnv(), // optional: AXIOM_TEST_TIMEOUT overrides the budget
+				testtimeout.WithContextDeadline(),
+				testtimeout.ConfigFromEnv(), // A valid environment value wins.
 			),
 		),
 	)
 
-	c := axiom.NewCase(
-		axiom.WithCaseName("slow operation"),
-	)
+	c := axiom.NewCase(axiom.WithCaseName("slow operation"))
+
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
 
 	runner.RunCase(t, c, func(cfg *axiom.Config) {
 		cfg.Step("call service", func() {
-			// If this exceeds the budget, the case fails with a goroutine dump attached.
+			_, ok := cfg.Context.RPC.Deadline()
+			cfg.T().Log("RPC deadline set:", ok)
 		})
 	})
 }
 ```
+
+**Expected result**
+
+The case passes and logs `RPC deadline set: true`. Remove `WithContextDeadline()` and the
+same case logs `RPC deadline set: false`. The five-second timer still applies.
+
+---
+
+## Configuration
+
+`Plugin` applies options in order when you create it.
+
+| Option                   | Behavior                                                                    |
+|--------------------------|-----------------------------------------------------------------------------|
+| `WithTimeout(d)`         | Set the budget per attempt. Zero or a negative duration disables it.        |
+| `WithContextDeadline()`  | Give the attempt contexts a common deadline. Off by default.                |
+| `WithMessage(msg)`       | Replace the default failure message, `testtimeout: case exceeded <budget>`. |
+| `WithoutGoroutineDump()` | Omit the goroutine dump attached by default on timeout.                     |
+| `ConfigFromEnv()`        | Read `AXIOM_TEST_TIMEOUT` at this point in the option list.                 |
+
+### Case timeout
+
+To limit only one case, move the plugin from the runner to that case.
+Replace both declarations in the example and keep the same test body.
+
+```go
+runner := axiom.NewRunner()
+
+c := axiom.NewCase(
+	axiom.WithCaseName("slow operation"),
+	axiom.WithCasePlugins(
+		testtimeout.Plugin(
+			testtimeout.WithTimeout(5*time.Second),
+			testtimeout.WithContextDeadline(),
+		),
+	),
+)
+```
+
+Installing the plugin at both levels nests two wrappers. The case timer cannot extend a shorter
+runner timeout.
+
+### Environment variables
+
+In the [runner example](#example), `ConfigFromEnv()` parses a Go duration with `time.ParseDuration`.
+An empty or invalid value leaves the current timeout unchanged.
+
+```sh
+AXIOM_TEST_TIMEOUT=10s go test -v -count=1 timeout_test.go
+```
+
+---
+
+## Lifecycle
+
+Each retry receives a fresh budget after any [parallel pause](../../docs/parallel).
+
+### What the plugin does
+
+- Run the wrapped action in a worker goroutine and start the timer.
+- Forward an early panic to the test goroutine for Axiom's normal panic handling.
+- On timeout, emit `testtimeout-goroutines.txt` as an artefact and report the failure.
+
+### Semantics and caveats
+
+A declarative skip runs on the test goroutine without a worker, timer or derived deadline.
+An excluded case never enters the wrapper. A worker that outlives its budget retains its original
+`cfg.Attempt`. Attempt sinks receive the final status separately.
+
+---
+
+## Documentation
+
+- [Lifecycle](docs/LIFECYCLE.md) — timer boundaries, context cancellation, panics and a timeout example.

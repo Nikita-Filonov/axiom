@@ -1,72 +1,145 @@
-# 📝 Logger Plugin (`testlogger`)
+# 📘 Logger Plugin (`testlogger`)
 
-Forwards logs from `cfg.Log(...)` to Go's standard `log/slog` package.
+`testlogger` forwards [Axiom logs](../../docs/log) to Go's `log/slog`.
+Use the default text handler or supply the logger your application already uses.
+
+---
 
 ## 📑 Table of Contents
 
+- [Overview](#overview)
 - [Installation](#installation)
-- [Usage](#usage)
-- [Custom logger](#custom-logger)
-- [Log levels and context](#log-levels-and-context)
+- [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
+
+---
+
+## Overview
+
+- **Default** — log to standard output in text format, including debug messages.
+- **Runner** — register `testlogger.Plugin()` with `WithRunnerPlugins` for all cases.
+- **Case** — use `WithCasePlugins` to enable logging for a single case.
+- **Config** — `cfg.Log` sends each message to the logger with the current `cfg.Context.Raw`.
+
+> **Each installation adds a sink.** Installing the same plugin on both the runner and the case
+> sends the message to the logger twice.
+
+---
 
 ## Installation
 
-```shell
-go get github.com/Nikita-Filonov/axiom/plugins/testlogger
+Axiom and the plugin are versioned independently. Run this command from your Go module.
+
+```sh
+go get github.com/Nikita-Filonov/axiom@v1.24.0 github.com/Nikita-Filonov/axiom/plugins/testlogger@v0.38.0
 ```
 
-## Usage
+---
 
-`Plugin()` writes text logs to stdout, including Debug messages:
+## Example
+
+The case logs two messages while preparing a request. Save the example as `logger_test.go` and run
+`go test -v -count=1 logger_test.go` to see both levels.
 
 ```go
-runner := axiom.NewRunner(
-    axiom.WithRunnerPlugins(testlogger.Plugin()),
+package example_test
+
+import (
+	"testing"
+
+	"github.com/Nikita-Filonov/axiom"
+	"github.com/Nikita-Filonov/axiom/plugins/testlogger"
 )
 
-runner.RunCase(t, axiom.NewCase(axiom.WithCaseName("create user")), func(cfg *axiom.Config) {
-    cfg.Log(axiom.NewInfoLog("starting test"))
-    cfg.Log(axiom.NewDebugLog("preparing request"))
-})
+func TestLoggerExample(t *testing.T) {
+
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
+	runner := axiom.NewRunner(
+		axiom.WithRunnerPlugins(testlogger.Plugin()),
+	)
+
+	c := axiom.NewCase(axiom.WithCaseName("create user"))
+
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
+
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
+		cfg.Log(axiom.NewInfoLog("starting test"))
+		cfg.Log(axiom.NewDebugLog("preparing request"))
+	})
+}
 ```
 
-## Custom logger
+**Expected result**
 
-Use `WithLogger` to supply a configured `*slog.Logger`. Its handler controls the output destination, format, filtering,
-and attributes. For example, write JSON to stderr at Info level and above:
+The default handler prefixes each line with a timestamp. The message fields look like this.
+
+```text
+level=INFO msg="starting test"
+level=DEBUG msg="preparing request"
+```
+
+---
+
+## Configuration
+
+`Plugin` takes a `WithLogger` option. The handler controls the destination, format, filtering and attributes.
+
+### Usage
+
+- Call `testlogger.Plugin()` for the default text logger.
+- Pass `testlogger.WithLogger(slog.Default())` to use the process default logger.
+- Options run once, in order, when `Plugin` is called. The last logger wins.
+- A nil option or a nil final logger causes a panic.
+
+### Custom logger
+
+With `log/slog` and `os` imported, write JSON to standard error and keep only messages at Info level or above.
 
 ```go
 logger := slog.New(
-    slog.NewJSONHandler(
-        os.Stderr,
-        &slog.HandlerOptions{Level: slog.LevelInfo},
-    ),
+	slog.NewJSONHandler(
+		os.Stderr,
+		&slog.HandlerOptions{Level: slog.LevelInfo},
+	),
 ).With("service", "payments")
 
 runner := axiom.NewRunner(
-    axiom.WithRunnerPlugins(
-        testlogger.Plugin(testlogger.WithLogger(logger)),
-    ),
+	axiom.WithRunnerPlugins(
+		testlogger.Plugin(testlogger.WithLogger(logger)),
+	),
 )
 ```
 
-You can also pass your application's logger or `slog.Default()`. Options apply in order; the last logger wins.
-A nil option or a nil configured logger causes a panic.
+For the example above, only `starting test` reaches this handler. Its JSON record includes `"service":"payments"`.
 
-The logger is shared across test attempts. Its handler must support concurrent calls. The caller owns the output,
-including closing files or flushing a custom handler.
+---
 
-## Log levels and context
+## Lifecycle
 
-| Axiom level      | slog level |
-|------------------|------------|
-| Debug            | Debug      |
-| Info             | Info       |
-| Warning          | Warn       |
-| Error, Fatal     | Error      |
-| Empty or unknown | Info       |
+1. The plugin adds a log sink to each new [Config](../../docs/config).
+2. Each call to `cfg.Log` reads the current context and maps the level through `MapLevel`.
+3. The shared logger handles the record. Its handler must support concurrent calls from parallel cases.
+4. The caller owns the output, including flushing a custom handler and closing files.
 
-Logging a Fatal message does not stop or fail the test.
+### Log levels and context
+
+| Axiom level      | `slog` level |
+|------------------|--------------|
+| Debug            | Debug        |
+| Info             | Info         |
+| Warning          | Warn         |
+| Error, Fatal     | Error        |
+| Empty or unknown | Info         |
+
+A `Fatal` log maps to `slog.LevelError`. Logging it neither stops nor fails the test.
 
 Each record uses the current `cfg.Context.Raw`. Custom handlers can read its values, including during cleanup after
 cancellation. Test and step attributes are not added automatically.
+
+See the [runnable example](example_test.go) for a custom logger.

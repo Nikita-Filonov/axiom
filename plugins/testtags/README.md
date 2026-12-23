@@ -1,108 +1,46 @@
-# 🏷 Tags Plugin (`testtags`)
+# 📘 Tags Plugin (`testtags`)
+
+`testtags` selects cases by [metadata tags](../../docs/meta). Combine include and exclude lists
+in code or supply additional tags through the environment.
 
 ---
 
 ## 📑 Table of Contents
 
 - [Overview](#overview)
-- [What the plugin does](#what-the-plugin-does)
-- [Configuration](#configuration)
-- [Environment variables](#environment-variables)
 - [Installation](#installation)
 - [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
 
 ---
 
 ## Overview
 
-Filters test execution based on metadata tags using include and exclude rules.
+- **Default** — empty filters leave every case selected.
+- **Runner** — register `testtags.Plugin(...)` with `WithRunnerPlugins` to filter all cases.
+- **Case** — set tags with `WithCaseMeta` or add a case filter with `WithCasePlugins`.
+- **Config** — the plugin checks the merged `cfg.Meta.Tags` during installation.
 
-The plugin evaluates test metadata during installation and excludes cases that do not match the filter. Explicit
-test disabling remains a separate Axiom skip decision.
-
----
-
-## What the plugin does
-
-At runtime, the plugin:
-
-- reads tags from test metadata (`cfg.Meta.Tags`)
-- normalizes tags (trimmed, lowercased)
-- applies include and exclude rules
-- excludes tests when rules do not match
-
-If a rule fails, the plugin sets:
-
-```go
-cfg.Attempt.Exclude("...")
-
-```
-
-Excluded tests remain visible as native Go skips, but produce no Allure, JUnit, or teststats test results. Lifecycle
-consumers can observe `Attempt.Decision.Kind == DecisionExclude` or `EventTypeCaseExcluded`; they need not inspect
-reason strings. A matching case with `WithCaseSkip` remains selected and is reported as skipped. See
-[execution](../../docs/execution).
-
----
-
-## Configuration
-
-The plugin can be configured via code, environment variables, or both.
-
-### Include / exclude rules
-
-- `Include` — only tests with at least one matching tag are executed
-- `Exclude` — tests with any matching tag are excluded
-
-Rules are evaluated in the following order:
-
-- exclude rules
-- include rules
-
----
-
-## Environment variables
-
-The plugin supports environment-driven configuration:
-
-- `AXIOM_TEST_TAGS_INCLUDE`
-- `AXIOM_TEST_TAGS_EXCLUDE`
-
-Values are comma-separated lists of tags.
-
-Example:
-
-```shell
-export AXIOM_TEST_TAGS_INCLUDE=smoke,critical
-export AXIOM_TEST_TAGS_EXCLUDE=slow
-```
+> **Exclusion takes precedence.** A case matching both lists is excluded. An explicit [skip](../../docs/skip)
+> on a selected case remains visible in reports.
 
 ---
 
 ## Installation
 
-The plugin is distributed as a regular Go module and installed using standard Go tooling.
+Axiom and the plugin are versioned independently. Run this command from your Go module.
 
-Add the plugin dependency using `go get`:
-
-```shell
-go get github.com/Nikita-Filonov/axiom@v1.18.0 github.com/Nikita-Filonov/axiom/plugins/testtags@v0.30.0
+```sh
+go get github.com/Nikita-Filonov/axiom@v1.24.0 github.com/Nikita-Filonov/axiom/plugins/testtags@v0.39.0
 ```
-
-This will add the plugin to your `go.mod` file:
-
-```text
-require (
-	github.com/Nikita-Filonov/axiom v1.18.0
-	github.com/Nikita-Filonov/axiom/plugins/testtags v0.30.0
-)
-```
-
-Each plugin is versioned independently from the Axiom core.
 
 ---
 
 ## Example
+
+The runner selects smoke tests and reads additional rules from the environment. The case has
+both `smoke` and `auth` tags. Save the example as `tags_test.go` and run `go test -v -count=1 tags_test.go`.
 
 ```go
 package example_test
@@ -116,34 +54,105 @@ import (
 
 func TestTagsExample(t *testing.T) {
 
-	// Enable tag-based filtering.
-	// Only tests tagged with "smoke" will be executed.
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
 	runner := axiom.NewRunner(
 		axiom.WithRunnerPlugins(
 			testtags.Plugin(
 				testtags.WithConfigInclude("smoke"),
-				testtags.ConfigFromEnv(), // optional: merge env-based rules
+				testtags.ConfigFromEnv(),
 			),
 		),
 	)
 
+	// -------------------------------------------------------------------------
+	// Case metadata
+	// -------------------------------------------------------------------------
+
 	c := axiom.NewCase(
 		axiom.WithCaseName("tagged test"),
 
-		// Tags are defined via test metadata
 		axiom.WithCaseMeta(
 			axiom.WithMetaTag("smoke"),
 			axiom.WithMetaTag("auth"),
 		),
 	)
 
-	runner.RunCase(t, c, func(cfg *axiom.Config) {
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
 
-		// If the tag filter does not match,
-		// this test will be excluded before execution.
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
 		cfg.Step("run", func() {
-			// Test logic goes here
+			cfg.T().Log("running smoke test")
 		})
 	})
 }
 ```
+
+**Expected result**
+
+Each row starts with both tag variables unset.
+
+| Environment                        | Result                                                                     |
+|------------------------------------|----------------------------------------------------------------------------|
+| No additional rules                | The case logs `running smoke test`.                                        |
+| `AXIOM_TEST_TAGS_INCLUDE=critical` | The case still runs. The include list now contains `smoke` and `critical`. |
+| `AXIOM_TEST_TAGS_EXCLUDE=auth`     | Go shows a skip. The body never runs and the case is absent from reports.  |
+
+---
+
+## Configuration
+
+`Plugin` reads its options once. Repeated options append to the corresponding list.
+
+| Option                       | Behavior                                                      |
+|------------------------------|---------------------------------------------------------------|
+| `WithConfigInclude(tags...)` | Require at least one matching tag when the list is non-empty. |
+| `WithConfigExclude(tags...)` | Exclude a case matching any listed tag.                       |
+| `ConfigFromEnv()`            | Append comma-separated environment values to both lists.      |
+
+### Include / exclude rules
+
+The plugin trims whitespace and compares tags in lowercase. It checks exclusions first.
+
+```text
+Any excluded tag matches?   → exclude
+Include list empty?         → keep
+Any included tag matches?   → keep
+Otherwise                   → exclude
+```
+
+### Environment variables
+
+`ConfigFromEnv()` reads the following two variables and ignores empty entries.
+
+```sh
+export AXIOM_TEST_TAGS_INCLUDE=smoke,critical
+export AXIOM_TEST_TAGS_EXCLUDE=slow
+```
+
+With these rules, a case tagged `smoke` and `slow` is excluded.
+
+---
+
+## Lifecycle
+
+The filter runs during planning and again on each fresh attempt.
+
+### What the plugin does
+
+When a case fails the filter, the plugin records a decision during installation. An explicit
+exclusion uses the following call.
+
+```go
+cfg.Attempt.Exclude("excluded by tag filter")
+```
+
+- Go shows the excluded case as a native skip. Allure, JUnit and `teststats` produce no test result for it.
+- Observe `Attempt.Decision.Kind == DecisionExclude` or `EventTypeCaseExcluded` to identify a filter decision.
+  The reason is a diagnostic message.
+- Once a filter excludes a case, later plugins cannot undo it. A matching case with `WithCaseSkip`
+  remains selected and reports a skip. See [execution](../../docs/execution).

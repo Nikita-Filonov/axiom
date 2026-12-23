@@ -1,107 +1,46 @@
-# 🧟 Quarantine Plugin (`testquarantine`)
+# 📘 Quarantine Plugin (`testquarantine`)
+
+`testquarantine` skips known-flaky cases before execution and keeps the reason in test reports.
+Enable them in a separate job when you want to check whether they still fail.
 
 ---
 
 ## 📑 Table of Contents
 
 - [Overview](#overview)
-- [What the plugin does](#what-the-plugin-does)
-- [Semantics: why pre-emptive skip](#semantics-why-pre-emptive-skip)
-- [Configuration](#configuration)
-- [Environment variables](#environment-variables)
 - [Installation](#installation)
 - [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
 
 ---
 
 ## Overview
 
-Quarantines known-flaky cases so they do not gate a suite. A quarantined case is skipped before execution with a
-`quarantined: <reason>` skip reason, which keeps it visible in reports without failing the run.
+- **Default** — skip cases tagged `quarantine` with the reason `quarantined: flaky`.
+- **Runner** — install `testquarantine.Plugin(...)` with `WithRunnerPlugins` to apply one rule to all cases.
+- **Case** — set the quarantine tag in `WithCaseMeta` or install a rule on one case with `WithCasePlugins`.
+- **Config** — the plugin checks the merged metadata or calls your predicate, then updates `cfg.Skip`.
 
-Selection is tag-based by default (`quarantine`) and can be replaced with a custom predicate.
-
----
-
-## What the plugin does
-
-At runtime, for every case, the plugin:
-
-- decides whether the case is quarantined (by metadata tag or a custom predicate)
-- if quarantined, sets a skip with reason `quarantined: <reason>`:
-
-```go
-cfg.Skip = cfg.Skip.Join(axiom.NewSkip(axiom.SkipBecause("quarantined: flaky")))
-```
-
-Skipped cases are still visible to other plugins (stats, reporting, etc.).
-
-With `WithRun(true)` (or the environment toggle) quarantined cases are executed instead of skipped — useful for a
-non-gating job that still observes whether they pass.
-
----
-
-## Semantics: why pre-emptive skip
-
-Quarantine is a **deliberate pre-emptive skip**, not a post-hoc "fail then downgrade to skip".
-
-Go cannot un-fail a test once it has failed: assertions call `t.Fail`/`t.FailNow`, which propagate to the parent test
-and cannot be reverted. Even Axiom's own retry keeps a failed process failed. Because of that, the only robust way to
-stop a known-flaky case from gating a suite is to skip it before it runs, with a recorded reason, while keeping it
-visible.
-
-To still observe a quarantined case (for example in a nightly, non-gating job), enable `WithRun(true)` so it executes
-normally.
-
----
-
-## Configuration
-
-The plugin is configured with functional options:
-
-- `WithTag(tag)` — metadata tag that marks a case as quarantined (default `quarantine`).
-- `WithReason(reason)` — fallback skip reason (default `flaky`).
-- `WithRun(run)` — execute quarantined cases instead of skipping them.
-- `WithPredicate(fn)` — replace tag-based selection with custom logic returning `(reason, quarantined)`.
-- `ConfigFromEnv()` — read the run toggle from the environment.
-
----
-
-## Environment variables
-
-- `AXIOM_TEST_QUARANTINE_RUN` — execute quarantined cases when set to `1`/`true`/`yes`/`on`; skip them on
-  `0`/`false`/`no`/`off`.
-
-An empty or unrecognized value leaves the current setting unchanged.
-
-```shell
-export AXIOM_TEST_QUARANTINE_RUN=1
-```
+> **Running a quarantined case restores normal failure behavior.** Use a non-gating job if those
+> failures should have no effect on the main build.
 
 ---
 
 ## Installation
 
-The plugin is distributed as a regular Go module and installed using standard Go tooling.
+Axiom and the plugin are versioned independently. Run this command from your Go module.
 
-```shell
-go get github.com/Nikita-Filonov/axiom@v1.18.0 github.com/Nikita-Filonov/axiom/plugins/testquarantine@v0.9.0
+```sh
+go get github.com/Nikita-Filonov/axiom@v1.24.0 github.com/Nikita-Filonov/axiom/plugins/testquarantine@v0.18.0
 ```
-
-This will add the plugin to your `go.mod` file:
-
-```text
-require (
-	github.com/Nikita-Filonov/axiom v1.18.0
-	github.com/Nikita-Filonov/axiom/plugins/testquarantine v0.9.0
-)
-```
-
-Each plugin is versioned independently from the Axiom core.
 
 ---
 
 ## Example
+
+The runner records the issue number in the skip reason and lets the job decide whether to execute
+the login flow. Save the example as `quarantine_test.go` and run `go test -v -count=1 quarantine_test.go`.
 
 ```go
 package example_test
@@ -115,31 +54,111 @@ import (
 
 func TestQuarantineExample(t *testing.T) {
 
-	// Cases tagged "quarantine" are skipped so they do not gate the suite.
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
 	runner := axiom.NewRunner(
 		axiom.WithRunnerPlugins(
 			testquarantine.Plugin(
 				testquarantine.WithReason("JIRA-123 flaky"),
-				testquarantine.ConfigFromEnv(), // optional: AXIOM_TEST_QUARANTINE_RUN=1 runs them anyway
+				testquarantine.ConfigFromEnv(),
 			),
 		),
 	)
 
+	// -------------------------------------------------------------------------
+	// Case metadata
+	// -------------------------------------------------------------------------
+
 	c := axiom.NewCase(
 		axiom.WithCaseName("flaky login flow"),
 
-		// The quarantine tag marks this case as known-flaky.
 		axiom.WithCaseMeta(
 			axiom.WithMetaTag("quarantine"),
 		),
 	)
 
-	runner.RunCase(t, c, func(cfg *axiom.Config) {
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
 
-		// Skipped before execution unless quarantined runs are enabled.
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
 		cfg.Step("run", func() {
-			// Test logic goes here
+			cfg.T().Log("running login flow")
 		})
 	})
 }
 ```
+
+**Expected result**
+
+| `AXIOM_TEST_QUARANTINE_RUN` | Result                                             |
+|-----------------------------|----------------------------------------------------|
+| Unset                       | The case skips with `quarantined: JIRA-123 flaky`. |
+| `1`                         | The body runs and logs `running login flow`.       |
+
+---
+
+## Configuration
+
+Options apply in order when `Plugin` is called.
+
+| Option               | Default      | Behavior                                                                |
+|----------------------|--------------|-------------------------------------------------------------------------|
+| `WithTag(tag)`       | `quarantine` | Match a trimmed, case-insensitive tag. An empty tag matches nothing.    |
+| `WithReason(reason)` | `flaky`      | Set the reason for tag-based selection.                                 |
+| `WithRun(run)`       | `false`      | When enabled, leave the current skip decision unchanged.                |
+| `WithPredicate(fn)`  | nil          | Replace tag matching with a function returning `(reason, quarantined)`. |
+| `ConfigFromEnv()`    | Opt-in       | Read the run toggle from the environment.                               |
+
+A predicate runs during installation, including planning. To quarantine a case by ID, pass this
+option to `testquarantine.Plugin`.
+
+```go
+testquarantine.WithPredicate(func(cfg *axiom.Config) (string, bool) {
+	return "JIRA-123 flaky", cfg.Case.ID == "AUTH-001"
+})
+```
+
+An empty reason for a quarantined case falls back to `flaky`, including when a predicate returns it.
+
+### Environment variables
+
+Place `ConfigFromEnv()` after `WithRun` to let the environment override the code setting.
+
+| `AXIOM_TEST_QUARANTINE_RUN` | Effect                                                  |
+|-----------------------------|---------------------------------------------------------|
+| `1`, `true`, `yes`, `on`    | Run quarantined cases subject to other selection rules. |
+| `0`, `false`, `no`, `off`   | Skip quarantined cases.                                 |
+| Empty or unrecognized       | Keep the current setting.                               |
+
+```sh
+export AXIOM_TEST_QUARANTINE_RUN=1
+```
+
+---
+
+## Lifecycle
+
+The decision is made before the test body can fail.
+
+### What the plugin does
+
+1. Check the tag or call the configured predicate.
+2. Leave `cfg.Skip` unchanged if the case is outside quarantine or `WithRun(true)` is set.
+3. Otherwise, merge a skip with the `quarantined:` prefix.
+
+With the default reason, the plugin updates the config as follows.
+
+```go
+cfg.Skip = cfg.Skip.Join(axiom.NewSkip(axiom.SkipBecause("quarantined: flaky")))
+```
+
+Reporting wrappers still see the skip. [Filter exclusions](../testtags) take precedence.
+
+### Semantics (why pre-emptive skip)
+
+Go propagates failures from `t.Fail` and `t.FailNow` to the parent test. A later skip or a passing
+[retry](../../docs/retry) cannot undo that failure. Quarantine skips the case before hooks and the body
+run. `WithRun(true)` disables only this plugin's skip and leaves other [skip rules](../../docs/skip) in place.

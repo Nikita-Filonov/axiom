@@ -1,105 +1,47 @@
-# 🚩 CLI Flags Plugin (`testflags`)
+# 📘 CLI Flags Plugin (`testflags`)
+
+`testflags` shares typed command-line flags across a runner's resources, hooks, fixtures and tests.
+Register flags before parsing and read them from one snapshot.
 
 ---
 
 ## 📑 Table of Contents
 
 - [Overview](#overview)
-- [Configuration](#configuration)
-- [Shared setup and TestMain](#shared-setup-and-testmain)
-- [Inspecting flags](#inspecting-flags)
-- [Lifetime and errors](#lifetime-and-errors)
 - [Installation](#installation)
 - [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
+- [Documentation](#documentation)
 
 ---
 
 ## Overview
 
-Typed command-line flags shared by a runner's resources, hooks, fixtures, and tests.
-Register their snapshot in the **resources** group: `axiom.WithRunnerResources(testflags.Resource())`.
+- **Default** — use `flag.CommandLine`. Each flag defaults to its type's zero value.
+- **Runner** — register `testflags.Resource()` with `WithRunnerResources`.
+- **Case** — all cases and retries on that runner read the same parsed values.
+- **Config** — use `key.Get(cfg.Runner)` for the value or `testflags.Get(cfg.Runner)` for the snapshot.
 
-Go parses arguments before ordinary tests. Declare flags at package level, before
-parsing; declaring the runner there is safe because its flag snapshot loads on first read.
-
----
-
-## Configuration
-
-| Option               | Meaning                                             |
-|----------------------|-----------------------------------------------------|
-| `WithName(name)`     | Required name, without leading dashes.              |
-| `WithDefault(value)` | Default value; omitted means the type's zero value. |
-| `WithUsage(text)`    | Description shown in Go's flag help.                |
-| `WithFlagSet(fs)`    | Set to register on; defaults to `flag.CommandLine`. |
-
-Constructors: `Bool`, `Int`, `Int64`, `Uint`, `Uint64`, `Float64`, `String`, and
-`Duration`. Each returns a `FlagKey[T]` whose `Get(runner)` returns `T`.
-Defaults must have the constructor's exact type, for example `int64(10)` for
-`Int64`, or `5*time.Second` for `Duration`; mismatches panic at declaration time.
-
-For a flag registered with the standard `flag` package, use
-`testflags.NewFlagKey[T](name)`. This creates a key without registering another flag.
-
-For an isolated `*flag.FlagSet`, use `WithFlagSet(fs)` on declarations and
-`testflags.Resource(testflags.WithSource(fs))` on the runner. Check `fs.Parse(args)`
-for errors before reading. See the [runnable examples](example_test.go).
-
----
-
-## Shared setup and TestMain
-
-Resource constructors and `BeforeAll` receive `*axiom.Runner`, so they can call
-`custom.Get(runner)` directly. Fixtures, test actions, and plugins use
-`custom.Get(cfg.Runner)`. The flags resource loads on demand; no loading hook is needed.
-
-If you use `TestMain`, call `flag.Parse()` before `axiom.RunPackage(m, runner)`:
-`RunPackage` runs `BeforeAll` hooks before `m.Run`.
-
----
-
-## Inspecting flags
-
-`testflags.Get(runner)` returns the snapshot. Its `Get(name)` returns a value and
-presence flag; `Lookup(name)` returns an entry, and `All()` returns entries
-sorted by name.
-
-Each entry has `Name`, `Value`, `Usage`, `Default` (text), and `Set`.
-`Set` distinguishes explicitly supplied `0`, `false`, or `""` from an omitted flag;
-it also includes calls to `flag.Set`. All flags on the source are included,
-including Go's `test.*` flags. Custom `flag.Getter` values keep their dynamic type;
-other custom flag values expose their `String()` representation.
-
----
-
-## Lifetime and errors
-
-- Concurrent reads share one snapshot. Finish parsing and source mutation before
-  concurrent access. Custom getter values are shallow copies; keep shared objects immutable.
-- `Runner.Copy` and `Runner.Join` follow the usual [resource rules](../../docs/resource#join-semantics):
-  uncached definitions create fresh state; cached snapshots are shared. Configure before execution.
-- `Get` panics on lookup errors. `TryGet` returns an error for missing registration,
-  an unparsed source, missing flags, or a type mismatch. An early read can succeed
-  after parsing on the same runner. Invalid declarations and zero-value keys panic.
-- With `go test ./... -args -axiom.custom=55`, every selected package with tests must
-  register the flag, usually through a shared test-configuration package. `-args`
-  forwards arguments; it does not make unknown flags valid.
+> **Declare flags before Go parses them.** Package-level declarations work for ordinary tests.
+> In `TestMain`, call `flag.Parse()` before starting the runner.
 
 ---
 
 ## Installation
 
-The plugin is distributed as a regular Go module and installed using standard Go tooling.
+Axiom and the resource are versioned independently. Run this command from your Go module.
 
-Add the plugin dependency using `go get`:
-
-```shell
-go get github.com/Nikita-Filonov/axiom/plugins/testflags
+```sh
+go get github.com/Nikita-Filonov/axiom@v1.24.0 github.com/Nikita-Filonov/axiom/plugins/testflags@v0.11.0
 ```
 
 ---
 
 ## Example
+
+A resource constructor and a case read the same integer. Save the example as `flags_test.go` and run
+`go test -v -count=1 flags_test.go -args -axiom.custom=55`.
 
 ```go
 package example_test
@@ -123,14 +65,24 @@ var configuredValue = axiom.DefineResource("configured-value", func(r *axiom.Run
 	return custom.Get(r), nil, nil
 })
 
-var runner = axiom.NewRunner(
-	// Register the flag snapshot and the resource on the same runner.
-	axiom.WithRunnerResources(testflags.Resource(), configuredValue),
-)
-
 func TestCustomFlag(t *testing.T) {
-	runner.RunCase(t, axiom.NewCase(axiom.WithCaseName("custom flag")), func(cfg *axiom.Config) {
-		// Get returns int; no cast or string key is needed at the call site.
+
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
+	runner := axiom.NewRunner(
+		axiom.WithRunnerResources(testflags.Resource(), configuredValue),
+	)
+
+	c := axiom.NewCase(axiom.WithCaseName("custom flag"))
+
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
+
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
+		// Both reads use the same snapshot.
 		value := custom.Get(cfg.Runner)
 		fromResource := configuredValue.Get(cfg.Runner)
 		cfg.T().Logf("flag=%d resource=%d", value, fromResource)
@@ -142,4 +94,59 @@ func TestCustomFlag(t *testing.T) {
 }
 ```
 
-Run with `go test -v -axiom.custom=55`. The test prints `flag=55 resource=55`and `explicitly set: true`.
+**Expected result**
+
+| Argument           | Values                | Presence                |
+|--------------------|-----------------------|-------------------------|
+| `-axiom.custom=55` | `flag=55 resource=55` | `explicitly set: true`  |
+| `-axiom.custom=0`  | `flag=0 resource=0`   | `explicitly set: true`  |
+| Omitted            | `flag=0 resource=0`   | `explicitly set: false` |
+
+---
+
+## Configuration
+
+Use `Bool`, `Int`, `Int64`, `Uint`, `Uint64`, `Float64`, `String` or `Duration` to declare a `FlagKey[T]`.
+
+| Option               | Where to use it | Behavior                                                      |
+|----------------------|-----------------|---------------------------------------------------------------|
+| `WithName(name)`     | Key             | Required name without leading dashes.                         |
+| `WithDefault(value)` | Key             | Match the exact type, such as `int64(10)` or `5*time.Second`. |
+| `WithUsage(text)`    | Key             | Set the help text.                                            |
+| `WithFlagSet(fs)`    | Key             | Register on an unparsed set. Defaults to `flag.CommandLine`.  |
+| `WithSource(fs)`     | Resource        | Read the selected set. Defaults to `flag.CommandLine`.        |
+
+Use `testflags.NewFlagKey[T](name)` for an existing standard flag. This creates a key without
+registering the flag again.
+
+### Inspecting flags
+
+`testflags.Get(runner)` exposes `Get`, `Lookup` and `All`. The `Set` field distinguishes an explicit
+zero from an omitted flag. See [snapshot contents](docs/USAGE.md#inspecting-flags).
+
+---
+
+## Lifecycle
+
+The runner can be declared at package level. It captures a snapshot on the first successful read.
+
+### Shared setup and TestMain
+
+`BeforeAll` and resource constructors read `key.Get(runner)`. Fixtures, plugins and tests use
+`key.Get(cfg.Runner)`. [RunPackage](../../docs/package) starts `BeforeAll` before `m.Run`, so
+[parse flags first](docs/USAGE.md#shared-setup-and-testmain).
+
+### Lifetime and errors
+
+- `key.TryGet` returns an error for missing registration, an unparsed source, a missing flag or
+  a type mismatch. `key.Get` panics on error. An early read can succeed after parsing on the same runner.
+- Invalid declarations, including mismatched defaults, and zero-value keys panic.
+- Finish parsing and source mutation before concurrent reads. Copies and joins follow the
+  [resource rules](../../docs/resource#join-semantics).
+
+---
+
+## Documentation
+
+- [Usage](docs/USAGE.md) — `TestMain`, isolated flag sets, snapshot contents and multiple packages.
+- [Runnable examples](example_test.go) — a custom integer and a client configured from a flag.

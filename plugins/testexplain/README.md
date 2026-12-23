@@ -1,75 +1,50 @@
-# 🧭 Explain Plugin (`testexplain`)
+# 📘 Explain Plugin (`testexplain`)
+
+`testexplain` shows which runner and case settings produced an attempt's [configuration](../../docs/config).
 
 ---
 
 ## 📑 Table of Contents
 
 - [Overview](#overview)
-- [What the plugin does](#what-the-plugin-does)
 - [Installation](#installation)
 - [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
 
 ---
 
 ## Overview
 
-Captures a structured explanation of Axiom runner and config state.
+- **Default** — `NewExplainer()` starts with an empty in-memory collection.
+- **Runner** — register `Plugin(explainer)` with `WithRunnerPlugins` to capture every selected case.
+- **Case** — use `WithCasePlugins` to inspect one case.
+- **Config** — compare `Runner.Retry` and `Case.Retry` with the effective `Retry` in each snapshot.
 
-The plugin is useful for debugging merged configuration, plugin order, registered hooks, runtime sinks, fixtures,
-resources, retry policy, context values, and metadata.
-
----
-
-## What the plugin does
-
-At runtime, the plugin:
-
-- records `ExplainConfig(cfg)` before test action execution
-- stores explanations in an in-memory `Explainer`
-- exposes snapshots without mutating recorded data
-
-The package also provides `ExplainRunner(runner)` for inspecting runner-level configuration directly.
-
-`ExplainRunner` and `ExplainConfig` show both Runner inputs at each `Runner.Join`. The effective configuration is
-shown alongside the Runner and Case settings that produced it. For example:
-
-```go
-base := axiom.NewRunner(axiom.WithRunnerRetry(axiom.WithRetryTimes(2)))
-overlay := axiom.NewRunner(axiom.WithRunnerRetry(axiom.WithRetryTimes(3)))
-joined := base.Join(overlay)
-explanation := testexplain.ExplainRunner(joined)
-
-_ = explanation.Runner.Parent  // base runner
-_ = explanation.Runner.Overlay // overlay runner
-_ = explanation.Runner.Parent.Retry.Times  // 2
-_ = explanation.Runner.Overlay.Retry.Times // 3
-_ = explanation.Retry.Times                // 3
-```
-
-The Runner branches are copies captured at each `Join`, so later changes to the source runners do not change the
-history. In an `ExplainConfig` result, `Runner.Retry` shows the Runner setting, `Case.Retry` shows the Case setting,
-and `Retry` shows the effective value. Callback names remain in registration order.
+> Use `ExplainRunner(runner)` to inspect a declaration without running a test.
 
 ---
 
 ## Installation
 
-The plugin is distributed as a regular Go module and installed using standard Go tooling.
+Axiom and the plugin are versioned independently. Run this command from your Go module.
 
-Add the plugin dependency using `go get`:
-
-```shell
-go get github.com/Nikita-Filonov/axiom/plugins/testexplain
+```sh
+go get github.com/Nikita-Filonov/axiom@v1.24.0 github.com/Nikita-Filonov/axiom/plugins/testexplain@v0.24.0
 ```
 
 ---
 
 ## Example
 
+The runner allows two attempts. The case overrides the limit with three.
+Save the example as `explain_test.go` and run `go test -v -count=1 explain_test.go`.
+
 ```go
 package example_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/Nikita-Filonov/axiom"
@@ -77,36 +52,98 @@ import (
 )
 
 func TestExplainExample(t *testing.T) {
-	// Explainer stores copied snapshots of merged runtime configuration.
-	// It is useful when a test behaves differently from what the declarations suggest.
-	explainer := testexplain.NewExplainer()
 
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
+	explainer := testexplain.NewExplainer()
 	runner := axiom.NewRunner(
-		axiom.WithRunnerPlugins(
-			// The plugin records ExplainConfig(cfg) before the test action runs.
-			// That means the explanation shows the effective Config after Runner
-			// and Case options have been merged and plugins have been applied.
-			testexplain.Plugin(explainer),
-		),
+		axiom.WithRunnerPlugins(testexplain.Plugin(explainer)),
+		axiom.WithRunnerRetry(axiom.WithRetryTimes(2)),
 	)
+
+	// -------------------------------------------------------------------------
+	// Case override
+	// -------------------------------------------------------------------------
 
 	c := axiom.NewCase(
-		// This Case name will appear in the captured explanation, together with
-		// metadata, runtime sinks, wraps, fixtures, resources, retry policy, and context.
 		axiom.WithCaseName("explain example"),
+		axiom.WithCaseRetry(axiom.WithRetryTimes(3)),
 	)
 
-	// Running the case builds a Config and triggers the plugin's test wrapper.
-	runner.RunCase(t, c, func(cfg *axiom.Config) {})
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
 
-	// Snapshot returns copies, so callers can inspect or mutate the returned
-	// explanations without changing what the Explainer has stored.
-	for _, explanation := range explainer.Snapshot() {
-		// Kind identifies what was explained. Case and Runtime show the merged
-		// case data and executable runtime behavior for this Config.
-		_ = explanation.Kind
-		_ = explanation.Case
-		_ = explanation.Runtime
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
+		cfg.T().Log("passed on the first attempt")
+	})
+
+	// -------------------------------------------------------------------------
+	// Recorded configuration
+	// -------------------------------------------------------------------------
+
+	for _, snapshot := range explainer.Snapshot() {
+		fmt.Println(snapshot.Kind, snapshot.Case.Name)
+		fmt.Println("runner:", snapshot.Runner.Retry.Times)
+		fmt.Println("case:", snapshot.Case.Retry.Times)
+		fmt.Println("effective:", snapshot.Retry.Times)
 	}
 }
 ```
+
+**Expected result**
+
+The first attempt passes, so the collector holds one snapshot. The effective limit is three.
+
+```text
+config explain example
+runner: 2
+case: 3
+effective: 3
+```
+
+---
+
+## Configuration
+
+| API                     | What it shows                                                                 |
+|-------------------------|-------------------------------------------------------------------------------|
+| `ExplainRunner(runner)` | Runner defaults, registered plugins and both inputs to each `Join`.           |
+| `ExplainConfig(cfg)`    | The runner, the case and the effective configuration at the time of the call. |
+| `explainer.Snapshot()`  | Copies of all explanations recorded so far.                                   |
+
+### Joined runners
+
+With the imports from the example, inspect both inputs before running a case.
+
+```go
+base := axiom.NewRunner(axiom.WithRunnerRetry(axiom.WithRetryTimes(2)))
+overlay := axiom.NewRunner(axiom.WithRunnerRetry(axiom.WithRetryTimes(3)))
+joined := base.Join(overlay)
+explanation := testexplain.ExplainRunner(joined)
+
+fmt.Println(explanation.Runner.Parent.Retry.Times)  // 2, from base
+fmt.Println(explanation.Runner.Overlay.Retry.Times) // 3, from overlay
+fmt.Println(explanation.Retry.Times)                // 3, after Join
+```
+
+Each `Join` captures copies of its inputs. Changing a source runner later leaves this history intact.
+
+---
+
+## Lifecycle
+
+The test wrapper records `ExplainConfig(cfg)` before calling the next action. Planning and filter
+exclusion bypass the wrapper. A selected skip and each retry reach it. Register the collector once
+per case to avoid duplicate snapshots.
+
+### What the plugin does
+
+- Compare metadata, skip, retry and parallel settings at each level.
+- Inspect the counts and names of plugins, hooks, runtime wrappers and sinks in registration order.
+- Look up fixtures and resources by their sorted names.
+- Check available contexts, data keys and the case parameter type. The snapshot omits data and parameter values.
+
+Parallel cases can share an `Explainer`. You can modify a snapshot without changing the stored explanations.

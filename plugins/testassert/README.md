@@ -1,86 +1,46 @@
-# ✅ Assert Plugin (`testassert`)
+# 📘 Assert Plugin (`testassert`)
+
+`testassert` evaluates [structured assertions](../../docs/assert) with `testify/assert`.
+Tests can describe checks through `cfg.Assert` and choose the assertion backend on the runner.
 
 ---
 
 ## 📑 Table of Contents
 
 - [Overview](#overview)
-- [Supported Assertions](#supported-assertions)
 - [Installation](#installation)
 - [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
 
 ---
 
 ## Overview
 
-Provides assertion handling for Axiom tests by bridging Axiom’s structured assertion events with
-`stretchr/testify/assert`.
+- **Default** — Axiom emits assertion data. Installing `testassert` makes a failed check fail the active Go subtest.
+- **Runner** — register `testassert.Plugin()` with `WithRunnerPlugins` to check every case.
+- **Case** — use `WithCasePlugins` to enable the sink for one case.
+- **Config** — `cfg.Assert` sends the assertion type, values or error, and optional message to the sink.
 
-The plugin consumes assertions emitted via the Axiom runtime assertion pipeline and executes the corresponding
-`testify/assert` calls against the active `*testing.T`.
-
-This allows test code and plugins to emit **declarative**, **structured assertions** without directly depending on a
-specific assertion library.
-
-Axiom assertions are represented as runtime events (`axiom.Assert`) and emitted during test execution. The `testassert`
-plugin acts as an assertion sink, translating these events into concrete `testify/assert` invocations.
-
-Key properties:
-
-- assertions are handled **only at runtime**
-- assertion logic is **decoupled from test code**
-- assertion backend can be replaced or extended via plugins
-
----
-
-## Supported Assertions
-
-The plugin currently supports the following assertion types:
-
-- `AssertEqual`
-- `AssertTrue`
-- `AssertFalse`
-- `AssertError`
-- `AssertNoError`
-- `AssertNil`
-- `AssertNotNil`
-
-Each assertion includes:
-
-- assertion type
-- expected / actual values (where applicable)
-- optional message
-
-`AssertTrue` and `AssertFalse` require a `bool` in `Actual`. The `NewTrueAssert` and `NewFalseAssert`
-constructors enforce this. If a custom `axiom.Assert` contains another type or `nil`, the plugin
-fails the test with a type diagnostic instead of panicking.
+> **A failed check lets the body continue.** Testify records the failure on the native test. The
+> attempt can still run later checks, hooks and cleanup.
 
 ---
 
 ## Installation
 
-The plugin is distributed as a regular Go module and installed using standard Go tooling.
+Axiom and the plugin are versioned independently. Run this command from your Go module.
 
-Add the plugin dependency using `go get`:
-
-```shell
-go get github.com/Nikita-Filonov/axiom@v1.18.0 github.com/Nikita-Filonov/axiom/plugins/testassert@v0.27.0
+```sh
+go get github.com/Nikita-Filonov/axiom@v1.24.0 github.com/Nikita-Filonov/axiom/plugins/testassert@v0.36.0
 ```
-
-This will add the plugin to your `go.mod` file:
-
-```text
-require (
-	github.com/Nikita-Filonov/axiom v1.18.0
-	github.com/Nikita-Filonov/axiom/plugins/testassert v0.27.0
-)
-```
-
-Each plugin is versioned independently from the Axiom core.
 
 ---
 
 ## Example
+
+The case checks equality, booleans, errors and nil values in three steps. Each step uses only
+Axiom constructors. Save the example as `assert_test.go` and run `go test -count=1 assert_test.go`.
 
 ```go
 package example_test
@@ -95,64 +55,79 @@ import (
 
 func TestAssertExample(t *testing.T) {
 
-	// Enable assertion handling via testify/assert
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
 	runner := axiom.NewRunner(
-		axiom.WithRunnerPlugins(
-			testassert.Plugin(),
-		),
+		axiom.WithRunnerPlugins(testassert.Plugin()),
 	)
 
-	c := axiom.NewCase(
-		axiom.WithCaseName("assert example"),
-	)
+	c := axiom.NewCase(axiom.WithCaseName("assert example"))
+
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
 
 	runner.RunCase(t, c, func(cfg *axiom.Config) {
-
 		cfg.Step("validate values", func() {
-
-			// Emit an equality assertion into the runtime
-			cfg.Assert(
-				axiom.NewEqualAssert(42, 42, "values must match"),
-			)
-
-			// Emit boolean assertions
-			cfg.Assert(
-				axiom.NewTrueAssert(true, "condition must be true"),
-			)
-			cfg.Assert(
-				axiom.NewFalseAssert(false, "condition must be false"),
-			)
+			cfg.Assert(axiom.NewEqualAssert(42, 42, "values must match"))
+			cfg.Assert(axiom.NewTrueAssert(true, "condition must be true"))
+			cfg.Assert(axiom.NewFalseAssert(false, "condition must be false"))
 		})
 
 		cfg.Step("validate errors", func() {
-
+			// Check both outcomes of an operation that returns an error.
 			err := errors.New("boom")
-
-			// Assert that an error is present
-			cfg.Assert(
-				axiom.NewErrorAssert(err, "error must be present"),
-			)
-
-			// Assert that no error occurred
-			cfg.Assert(
-				axiom.NewNoErrorAssert(nil, "no error expected"),
-			)
+			cfg.Assert(axiom.NewErrorAssert(err, "error must be present"))
+			cfg.Assert(axiom.NewNoErrorAssert(nil, "no error expected"))
 		})
 
 		cfg.Step("validate nils", func() {
-
-			var v any = nil
+			var v any
 			obj := struct{}{}
 
-			// Assert nil / not-nil values
-			cfg.Assert(
-				axiom.NewNilAssert(v, "value must be nil"),
-			)
-			cfg.Assert(
-				axiom.NewNotNilAssert(obj, "object must not be nil"),
-			)
+			cfg.Assert(axiom.NewNilAssert(v, "value must be nil"))
+			cfg.Assert(axiom.NewNotNilAssert(obj, "object must not be nil"))
 		})
 	})
 }
-
 ```
+
+**Expected result**
+
+All seven checks pass. Change the second `42` to `41` to see Testify report `values must match`
+with the expected and actual values. The remaining steps still run.
+
+---
+
+## Configuration
+
+`testassert.Plugin()` takes no options. Select the check with the assertion constructor.
+
+### Supported assertions
+
+| Assertion type  | Constructor        | Fields checked          |
+|-----------------|--------------------|-------------------------|
+| `AssertEqual`   | `NewEqualAssert`   | `Expected` and `Actual` |
+| `AssertTrue`    | `NewTrueAssert`    | `Actual` is `true`      |
+| `AssertFalse`   | `NewFalseAssert`   | `Actual` is `false`     |
+| `AssertError`   | `NewErrorAssert`   | `Error` is present      |
+| `AssertNoError` | `NewNoErrorAssert` | `Error` is nil          |
+| `AssertNil`     | `NewNilAssert`     | `Actual` is nil         |
+| `AssertNotNil`  | `NewNotNilAssert`  | `Actual` is non-nil     |
+
+`NewTrueAssert` and `NewFalseAssert` take a `bool`. For a custom `axiom.Assert` with a nil or
+non-boolean `Actual`, the plugin fails the check with a type diagnostic without panicking.
+
+---
+
+## Lifecycle
+
+1. Each installation adds one assertion sink to the current [Runtime](../../docs/runtime).
+2. `cfg.Assert` emits the raw event, then calls the sinks in registration order.
+3. With an active subtest, `HandleAssert` calls the corresponding Testify assertion on its native
+   `*testing.T`. The sink ignores unknown assertion types and calls made without an active subtest.
+
+Install the plugin once per case to avoid duplicate checks. A failed attempt follows the usual
+[retry policy](../../docs/retry).

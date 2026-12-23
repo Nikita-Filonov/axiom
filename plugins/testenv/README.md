@@ -1,89 +1,46 @@
-# 🌱 Environment Variables Plugin (`testenv`)
+# 📘 Environment Variables Plugin (`testenv`)
+
+`testenv` gives a runner's resources, hooks, fixtures, plugins and tests a typed snapshot of the
+environment. The code that reads the values decides how they affect execution.
 
 ---
 
 ## 📑 Table of Contents
 
 - [Overview](#overview)
-- [What the plugin does](#what-the-plugin-does)
-- [Configuration](#configuration)
-- [Snapshot and lifetime](#snapshot-and-lifetime)
 - [Installation](#installation)
 - [Example](#example)
+- [Configuration](#configuration)
+- [Lifecycle](#lifecycle)
 
 ---
 
 ## Overview
 
-Typed environment variables shared by a runner's resources, hooks, fixtures,
-plugins, and tests. Register the lazy snapshot in the **resources** group with
-`axiom.WithRunnerResources(testenv.Resource())`.
+- **Default** — read `os.Environ` once, on first access. Keys are required unless they have a default.
+- **Runner** — register `testenv.Resource()` with `WithRunnerResources`.
+- **Case** — cases and retries on the same runner share one snapshot.
+- **Config** — call `key.Get(cfg.Runner)` inside a test or fixture.
 
-Unlike the case-filtering plugins, `testenv` does not skip or execute tests. It
-provides configuration values to the code that owns those decisions.
-
----
-
-## What the plugin does
-
-On first access, `Resource()` captures the process environment once per runner.
-Typed keys then read and parse values from that snapshot. Each key has an exact,
-case-sensitive name; an explicitly set empty string differs from an unset
-variable.
-
-Values may contain secrets. `testenv` never logs them, and parse errors omit the
-raw value. Take care when logging a value returned by a key or `Lookup`.
-
----
-
-## Configuration
-
-| Option               | Meaning                                                     |
-|----------------------|-------------------------------------------------------------|
-| `WithName(name)`     | Required variable name.                                     |
-| `WithDefault(value)` | Value for an unset variable; its type must match the key.   |
-| `WithSource(source)` | Source for `Resource`; defaults to `os.Environ`.            |
-
-Constructors: `String`, `Bool`, `Int`, `Int64`, `Uint`, `Uint64`, `Float64`, and
-`Duration`. Each returns an `EnvKey[T]` whose `Get(runner)` returns `T`.
-`Duration` accepts Go duration strings such as `250ms` and `2m`.
-
-An unset variable is **required** unless `WithDefault` is supplied. `TryGet`
-returns an error for missing or malformed values; `Get` panics with that error.
-Defaults apply only when the variable is unset. For example, an explicitly set
-empty string is valid for `String`, but invalid for `Int` and `Duration`.
-
-For a test or custom environment, use `Resource(testenv.WithSource(source))`.
-The source returns `[]string` entries in `KEY=value` format and is called once
-when the snapshot is created. See the [runnable example](example_test.go).
-
----
-
-## Snapshot and lifetime
-
-Runner construction does not read the environment. Set variables before the
-first key or `testenv.Get(runner)` call. Later environment changes do not affect
-that runner's snapshot. Resource constructors and `BeforeAll` hooks can call
-`key.Get(runner)`; plugins, fixtures, and cases use `key.Get(cfg.Runner)`.
-
-`testenv.Get(runner).Lookup(name)` returns a raw value and a presence flag.
-Runner copies and joins follow Axiom's resource rules: copies made before the
-first read build their own snapshot; copies made afterward share the cached one.
+> **An empty value is set.** Defaults apply only to missing variables. An empty string is valid
+> for `String` but fails to parse as `Int` or `Duration`.
 
 ---
 
 ## Installation
 
-The plugin is an independently versioned Go module. Install it with standard
-Go tooling:
+Axiom and the resource are versioned independently. Run this command from your Go module.
 
-```shell
-go get github.com/Nikita-Filonov/axiom/plugins/testenv
+```sh
+go get github.com/Nikita-Filonov/axiom@v1.24.0 github.com/Nikita-Filonov/axiom/plugins/testenv@v0.9.0
 ```
 
 ---
 
 ## Example
+
+The key selects a target environment. Save the example as `env_test.go` and run
+`TEST_ENV=stable go test -v -count=1 env_test.go`.
 
 ```go
 package example_test
@@ -100,17 +57,86 @@ var target = testenv.String(
 	testenv.WithDefault("local"),
 )
 
-var runner = axiom.NewRunner(
-	axiom.WithRunnerResources(testenv.Resource()),
-)
-
 func TestEnvironment(t *testing.T) {
-	runner.RunCase(t, axiom.NewCase(axiom.WithCaseName("configured environment")), func(cfg *axiom.Config) {
+
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
+	runner := axiom.NewRunner(
+		axiom.WithRunnerResources(testenv.Resource()),
+	)
+
+	c := axiom.NewCase(axiom.WithCaseName("configured environment"))
+
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
+
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
 		// String returns the exact environment value, or "local" when unset.
 		cfg.T().Logf("target environment: %s", target.Get(cfg.Runner))
 	})
 }
 ```
 
-Run with `TEST_ENV=stable go test -v`. The key then returns `"stable"`; without
-the variable it returns `"local"`.
+**Expected result**
+
+| Environment       | Log output                                |
+|-------------------|-------------------------------------------|
+| `TEST_ENV=stable` | `target environment: stable`              |
+| `TEST_ENV` unset  | `target environment: local`               |
+| `TEST_ENV=`       | `target environment:` with an empty value |
+
+---
+
+## Configuration
+
+Use `String`, `Bool`, `Int`, `Int64`, `Uint`, `Uint64`, `Float64` or `Duration` to declare an `EnvKey[T]`.
+For durations, pass Go duration strings such as `250ms` or `2m` in the environment.
+
+| Option               | Where to use it | Behavior                                                                         |
+|----------------------|-----------------|----------------------------------------------------------------------------------|
+| `WithName(name)`     | Key             | Required, case-sensitive variable name.                                          |
+| `WithDefault(value)` | Key             | Use when unset. A nil or mismatched default panics at declaration time.          |
+| `WithSource(source)` | Resource        | Replace `os.Environ` with a function returning `[]string` in `KEY=value` format. |
+
+### What the plugin does
+
+- `key.TryGet(runner)` returns a typed value or an error for a missing resource, missing required
+  variable or malformed value. `key.Get(runner)` panics on error.
+- `testenv.Get(runner).Lookup(name)` returns the raw string and a presence flag.
+- Parse errors omit the raw value. The resource never logs values. Check for secrets before logging
+  anything returned by a key or `Lookup`.
+
+---
+
+## Lifecycle
+
+Declare the keys and runner before use. Runner construction leaves the environment untouched.
+
+### Snapshot and lifetime
+
+1. The first key lookup or `testenv.Get(runner)` calls the source. Set variables before that read.
+2. Resource constructors and `BeforeAll` can use `key.Get(runner)`. Plugins, fixtures and cases use
+   `key.Get(cfg.Runner)`. A plugin can trigger the first read during planning.
+3. Later environment changes leave the snapshot unchanged. Concurrent readers share it.
+
+A copy made before the first read takes its own snapshot. A copy made later shares the cached one.
+Joins follow the [resource rules](../../docs/resource#join-semantics).
+
+### Custom source
+
+For an isolated test, replace the resource in the example with a fixed source.
+
+```go
+source := func() []string {
+	return []string{"TEST_ENV=stable"}
+}
+
+runner := axiom.NewRunner(
+	axiom.WithRunnerResources(testenv.Resource(testenv.WithSource(source))),
+)
+```
+
+The key returns `"stable"` regardless of the process environment. See the [runnable example](example_test.go).
