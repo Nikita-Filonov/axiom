@@ -15,8 +15,9 @@ documents ([/docs/case](./../../docs/case), [/docs/runner](./../../docs/runner),
 | **Config**   | Runtime object produced per test attempt. Represents merged Runner + Case configuration and provides access to fixtures, metadata, steps, hooks, plugins, context, and local state. |
 | **Plugin**   | Function that configures test execution by registering behavior in `Config` and its `Runtime` (wraps, hooks, sinks, filters, instrumentation).                                      |
 | **Package**  | `TestMain`-level lifecycle boundary. `axiom.RunPackage` binds one shared `Runner` to the whole test binary so `BeforeAll`, `AfterAll`, and resource cleanups fire once per package. |
-| **Fixture**  | Lazily evaluated resource (e.g., DB connection). Created on first request, cached for the test duration, and cleaned up automatically.                                              |
+| **Fixture**  | Dependency created on first access and cached for one attempt. Each retry starts with a fresh fixture cache.                                                                        |
 | **Resource** | Lazily evaluated runner-scoped dependency. Created on first request, shared across all test cases and retries, and cleaned up automatically.                                        |
+| **Policies** | Rules that govern how Axiom cleans up fixtures and resources and what runners share when joined.                                                                                    |
 | **Cache**    | Standalone concurrent typed store with coordinated lazy creation. Shared by pointer, independent of test lifecycle, and does not own value cleanup.                                 |
 | **Meta**     | Test metadata: owner, tags, epic, feature, severity, labels, stories, layers. Used for filtering, reporting, organization, and CI integration.                                      |
 | **Retry**    | Configuration controlling how many times a test may re-run and the delay between attempts.                                                                                          |
