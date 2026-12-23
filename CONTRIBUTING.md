@@ -93,8 +93,9 @@ project author or a designated maintainer.
   panic or Goexit, skip, retry, and cancellation cases. Statement coverage
   alone is insufficient.
 - [ ] Lifecycle tests verify hook and wrapper order, fixture isolation per
-  attempt, resource reuse per runner, and cleanup exactly once in reverse
-  setup order, including on failures and partial setup.
+  attempt, resource reuse per runner, and cleanup after failures and partial setup.
+  Verify default LIFO order, single execution per registered callback, and
+  any configured [cleanup and join policies](docs/policies).
 - [ ] A bug fix has a regression test that fails before the fix. A public API
   change has tests showing how a caller uses it.
 - [ ] Shared state, parallel execution, and cancellation paths have tests for
