@@ -37,7 +37,7 @@ installation instructions and runnable examples.
 Install the core and the module you need. Each README shows a compatible version pair.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.24.0 github.com/Nikita-Filonov/axiom/plugins/testtags@v0.39.0
+go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testtags@v0.39.0
 ```
 
 | Scope                   | Registration                     | Example                                                           |

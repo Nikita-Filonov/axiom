@@ -32,7 +32,7 @@ environment. The code that reads the values decides how they affect execution.
 Axiom and the resource are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.24.0 github.com/Nikita-Filonov/axiom/plugins/testenv@v0.9.0
+go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testenv@v0.9.0
 ```
 
 ---

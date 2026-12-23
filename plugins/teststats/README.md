@@ -34,7 +34,7 @@ Axiom and the plugin are versioned independently. Run this command from your Go 
 ### Install
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.24.0 github.com/Nikita-Filonov/axiom/plugins/teststats@v0.41.0
+go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/teststats@v0.41.0
 ```
 
 ### Local checkout
