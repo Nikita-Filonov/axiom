@@ -185,7 +185,7 @@ following folders:
 - [./docs/execution](./docs/execution) — execution decisions, terminal outcomes, and engine boundaries
 - [./docs/fixture](./docs/fixture) — lazy resource lifecycle, fixture dependencies, automatic cleanup, typed keys and definitions
 - [./docs/resource](./docs/resource) — runner-scoped shared resources, lifecycle, concurrency, deterministic teardown, typed keys
-- [./docs/policies](./docs/policies) — cleanup order, panic handling, and resource sharing across runners
+- [./docs/policies](./docs/policies) — resource setup failures, cleanup order, panic handling, and resource sharing across runners
 - [./docs/meta](./docs/meta) — metadata: tags, labels, severity, epics, features, stories, layers
 - [./docs/log](./docs/log) — structured logging via Runtime log sinks
 - [./docs/assert](./docs/assert) — structured assertion events and runtime assert sinks
