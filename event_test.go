@@ -37,19 +37,13 @@ func TestNewEvent_NormalizesTimeAndUsesTypeField(t *testing.T) {
 }
 
 func TestNewEvent_UsesExplicitTime(t *testing.T) {
-	e := axiom.NewEvent(
-		axiom.EventTypeLog,
-		axiom.WithEventTime("2026-06-21T10:00:00Z"),
-	)
+	e := axiom.NewEvent(axiom.EventTypeLog, axiom.WithEventTime("2026-06-21T10:00:00Z"))
 
 	assert.Equal(t, "2026-06-21T10:00:00Z", e.Time)
 }
 
 func TestWithEventMessageFormatsAny(t *testing.T) {
-	e := axiom.NewEvent(
-		axiom.EventTypeLog,
-		axiom.WithEventMessage(fmt.Errorf("boom")),
-	)
+	e := axiom.NewEvent(axiom.EventTypeLog, axiom.WithEventMessage(fmt.Errorf("boom")))
 
 	assert.Equal(t, "boom", e.Message)
 }
