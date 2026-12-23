@@ -66,7 +66,7 @@ TestWrap enter
   BeforeTest
   action
   AfterTest
-  fixture cleanup (LIFO)
+  fixture cleanup (LIFO by default)
 TestWrap exit
 case.finish
 child subtests and testing.T.Cleanup callbacks
@@ -212,7 +212,8 @@ Runner.Fixtures + Case.Fixtures → Config.Fixtures
 Runner.Parallel + Case.Parallel → Config.Parallel
 ```
 
-`Config.Local` starts empty for every attempt.
+`Config.Fixtures` inherits the merged [fixture policy](../policies#fixture-overrides).
+The fixture cache, cleanup list, and `Config.Local` start empty on every attempt.
 
 For execution, Axiom first builds a Config used to resolve the Case name and execution policy:
 
