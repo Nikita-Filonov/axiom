@@ -283,9 +283,7 @@ func TestResourcePolicy_CopyIgnoresJoinMode(t *testing.T) {
 			})
 			runner := axiom.NewRunner(
 				axiom.WithRunnerResources(db),
-				axiom.WithRunnerResourcePolicy(
-					axiom.WithResourceJoin(axiom.WithJoinMode(mode)),
-				),
+				axiom.WithRunnerResourcePolicy(axiom.WithResourceJoin(axiom.WithJoinMode(mode))),
 			)
 
 			original := db.Get(runner)
@@ -311,10 +309,14 @@ func TestResourcePolicy_InheritAfterBorrow(t *testing.T) {
 	owner := axiom.NewRunner(axiom.WithRunnerResources(db))
 	borrow := axiom.NewRunner(
 		axiom.WithRunnerResources(api),
-		axiom.WithRunnerResourcePolicy(axiom.WithResourceJoin(axiom.WithJoinMode(axiom.JoinModeBorrow))),
+		axiom.WithRunnerResourcePolicy(
+			axiom.WithResourceJoin(axiom.WithJoinMode(axiom.JoinModeBorrow)),
+		),
 	)
 	inherit := axiom.NewRunner(
-		axiom.WithRunnerResourcePolicy(axiom.WithResourceJoin(axiom.WithJoinMode(axiom.JoinModeInherit))),
+		axiom.WithRunnerResourcePolicy(
+			axiom.WithResourceJoin(axiom.WithJoinMode(axiom.JoinModeInherit)),
+		),
 	)
 
 	db.Get(owner)

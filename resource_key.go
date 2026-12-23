@@ -42,18 +42,23 @@ func (k ResourceKey[T]) validate() {
 // ResourceDef pairs a ResourceKey with its constructor for registration on a
 // Runner through WithRunnerResources.
 type ResourceDef[T any] struct {
-	key   ResourceKey[T]
-	build TypedResource[T]
+	key     ResourceKey[T]
+	build   TypedResource[T]
+	options resourceOptions
 }
 
-// DefineResource creates a typed resource definition. It panics if name is
-// empty or build is nil.
-func DefineResource[T any](name string, build TypedResource[T]) ResourceDef[T] {
+// DefineResource creates a typed resource definition. Options apply only to
+// this definition. It panics if name is empty or build is nil.
+func DefineResource[T any](name string, build TypedResource[T], options ...ResourceOption) ResourceDef[T] {
 	if build == nil {
 		panic("resource: nil constructor")
 	}
 
-	return ResourceDef[T]{key: NewResourceKey[T](name), build: build}
+	return ResourceDef[T]{
+		key:     NewResourceKey[T](name),
+		build:   build,
+		options: newResourceOptions(options...),
+	}
 }
 
 // Key returns the typed key for this resource definition.
@@ -68,8 +73,11 @@ func (d ResourceDef[T]) Get(runner *Runner) T { return d.key.Get(runner) }
 // TryGet returns this resource's value or its construction error.
 func (d ResourceDef[T]) TryGet(runner *Runner) (T, error) { return d.key.TryGet(runner) }
 
-func (d ResourceDef[T]) registerResource(r *Runner) {
-	WithRunnerResourceKey(d.key, d.build)(r)
+func (d ResourceDef[T]) registerResource(runner *Runner) {
+	d.key.validate()
+
+	resource := func(r *Runner) (any, func(), error) { return d.build(r) }
+	runner.Resources.register(d.key.name, resource, d.options)
 }
 
 // ResourceRegistrar registers a resource definition on a Runner.

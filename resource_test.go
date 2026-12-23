@@ -34,9 +34,7 @@ func TestWithResourcesMap(t *testing.T) {
 		"b": func(r *axiom.Runner) (any, func(), error) { return "B", nil, nil },
 	}
 
-	r := axiom.NewResources(
-		axiom.WithResourcesMap(m),
-	)
+	r := axiom.NewResources(axiom.WithResourcesMap(m))
 
 	assert.Len(t, r.Registry, 2)
 }
