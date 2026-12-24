@@ -11,11 +11,14 @@ import (
 
 func TestPlugin_CollectsConfigEvents(t *testing.T) {
 	trace := testtracing.NewTrace()
+	var emitted axiom.Event
 	cfg := &axiom.Config{
-		Case: &axiom.Case{ID: "id", Name: "case"},
-		Meta: axiom.NewMeta(axiom.WithMetaEpic("epic")),
+		Case:    &axiom.Case{ID: "id", Name: "case"},
+		Meta:    axiom.NewMeta(axiom.WithMetaEpic("epic")),
+		Attempt: axiom.Attempt{RunID: "run", Number: 2},
 	}
 
+	cfg.Runtime.EmitEventSink(func(e axiom.Event) { emitted = e })
 	testtracing.Plugin(trace)(cfg)
 
 	cfg.Event(axiom.NewEvent(axiom.EventTypeCaseStart))
@@ -25,8 +28,8 @@ func TestPlugin_CollectsConfigEvents(t *testing.T) {
 	require.Equal(t, "id", records[0].Case.ID)
 	require.Equal(t, "case", records[0].Case.Name)
 	require.Equal(t, "epic", records[0].Meta.Epic)
-	require.Len(t, records[0].Events, 1)
-	require.Equal(t, axiom.EventTypeCaseStart, records[0].Events[0].Type)
+	require.Equal(t, axiom.EventTypeCaseStart, emitted.Type)
+	require.Equal(t, []axiom.Event{emitted}, records[0].Events)
 }
 
 func TestPlugin_PreservesConfigEventsAsIs(t *testing.T) {
@@ -109,7 +112,10 @@ func TestPlugin_DuplicateApplicationsRecordEventsOnce(t *testing.T) {
 	records := trace.Snapshot()
 	require.Len(t, records, 1)
 	assert.Equal(t, "case", records[0].Case.Name)
-	assert.Equal(t, []axiom.Event{event, event}, records[0].Events)
+	require.Len(t, records[0].Events, 2)
+	assert.Equal(t, event.Type, records[0].Events[0].Type)
+	assert.Equal(t, event.Message, records[0].Events[0].Message)
+	assert.Equal(t, records[0].Events[0], records[0].Events[1])
 	assert.Len(t, cfg.Runtime.EventSinks, 1)
 	assert.Len(t, cfg.Runtime.TestWraps, 1)
 }

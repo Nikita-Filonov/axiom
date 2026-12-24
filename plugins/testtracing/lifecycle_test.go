@@ -46,10 +46,12 @@ func TestPlugin_RunnerAndCaseInstallation(t *testing.T) {
 				seen[record.Case.Name] = true
 				require.Len(t, record.Events, 5)
 				assert.Equal(t, axiom.EventTypeCaseStart, record.Events[0].Type)
-				assert.Equal(t, axiom.Event{Type: axiom.EventTypeLog, Message: "body"}, record.Events[1])
+				assert.Equal(t, axiom.EventTypeLog, record.Events[1].Type)
+				assert.Equal(t, "body", record.Events[1].Message)
 				assert.Equal(t, record.Events[1], record.Events[2])
 				assert.Equal(t, axiom.EventTypeCaseFinish, record.Events[3].Type)
-				assert.Equal(t, axiom.Event{Type: axiom.EventTypeLog, Message: "cleanup"}, record.Events[4])
+				assert.Equal(t, axiom.EventTypeLog, record.Events[4].Type)
+				assert.Equal(t, "cleanup", record.Events[4].Message)
 			}
 		})
 	}
@@ -101,7 +103,8 @@ func TestPlugin_RetryAttemptsRemainSeparate(t *testing.T) {
 			for i, events := range records {
 				require.Len(t, events, 3)
 				assert.Equal(t, axiom.EventTypeCaseStart, events[0].Type)
-				assert.Equal(t, axiom.Event{Type: axiom.EventTypeLog, Message: strconv.Itoa(i + 1)}, events[1])
+				assert.Equal(t, axiom.EventTypeLog, events[1].Type)
+				assert.Equal(t, strconv.Itoa(i+1), events[1].Message)
 				assert.Equal(t, axiom.EventTypeCaseFinish, events[2].Type)
 			}
 		})

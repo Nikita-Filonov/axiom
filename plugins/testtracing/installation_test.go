@@ -80,6 +80,9 @@ func TestPlugin_ConcurrentConfigsAndSnapshots(t *testing.T) {
 	for _, record := range records {
 		assert.NotContains(t, seen, record.Case.Name)
 		seen[record.Case.Name] = true
-		assert.Equal(t, []axiom.Event{event, event}, record.Events)
+		require.Len(t, record.Events, 2)
+		assert.Equal(t, event.Type, record.Events[0].Type)
+		assert.Equal(t, event.Message, record.Events[0].Message)
+		assert.Equal(t, record.Events[0], record.Events[1])
 	}
 }
