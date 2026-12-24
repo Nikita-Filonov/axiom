@@ -22,8 +22,8 @@ Use the default text handler or supply the logger your application already uses.
 - **Case** — use `WithCasePlugins` to enable logging for a single case.
 - **Config** — `cfg.Log` sends each message to the logger with the current `cfg.Context.Raw`.
 
-> **Each installation adds a sink.** Installing the same plugin on both the runner and the case
-> sends the message to the logger twice.
+> **Register the plugin once per case.** Installing the same plugin on both the runner and the case
+> sends each message to the logger twice.
 
 ---
 
@@ -122,12 +122,14 @@ For the example above, only `starting test` reaches this handler. Its JSON recor
 
 ## Lifecycle
 
-1. The plugin adds a log sink to each new [Config](../../docs/config).
-2. Each call to `cfg.Log` reads the current context and maps the level through `MapLevel`.
-3. The shared logger handles the record. Its handler must support concurrent calls from parallel cases.
-4. The caller owns the output, including flushing a custom handler and closing files.
+1. Each `cfg.Log` call forwards the message with the current [`cfg.Context.Raw`](../../docs/config)
+   and the corresponding `slog` level.
+2. Attempts share the logger. Its handler must support concurrent calls from parallel cases.
+3. The caller owns the output. Flush custom handlers and close files after all attempts finish.
 
 ### Log levels and context
+
+Use `testlogger.MapLevel` to apply the same mapping in your own code.
 
 | Axiom level      | `slog` level |
 |------------------|--------------|
