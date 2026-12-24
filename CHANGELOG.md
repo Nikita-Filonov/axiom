@@ -3,31 +3,6 @@
 User-facing changes to Axiom since 2026-03-26, reconstructed from the repository's commits and release tags. Core
 versions and plugin versions are independent. The first core release in this period was `v0.15.0` on 2026-04-16.
 
-## Unreleased
-
-### Plugins
-
-- **Breaking** — `testallure.Plugin` now accepts `testallure.ConfigOption`. For native Allure options,
-  replace `testallure.Plugin(opts...)` with `testallure.Plugin(testallure.WithAllureOptions(opts...))`.
-  Calls to `testallure.Plugin()` keep the same defaults.
-- Added [Allure reporting options](plugins/testallure/docs/CONFIGURATION.md#plugin-options) to hide setup
-  or teardown steps, omit Axiom artefacts and turn off automatic case and metadata mapping.
-- `testallure` now keeps its attempt state in `Local`, leaving `Context.Data` for user data.
-- Fixed a race in `testexplain` when parallel cases created resources during a snapshot.
-  `RuntimeExplanation` now includes `TBWraps` and `AttemptSinks` in Go and JSON.
-- **Breaking** — `testjunit`, `testleaks`, `testlogger` and `testotel` renamed `Option` to `ConfigOption`.
-  Update explicit types such as `[]testjunit.Option` to `[]testjunit.ConfigOption`. Calls using `With...` stay the same.
-- **Breaking** — removed `NewConfig` from `testquarantine`, `testtags` and `testtimeout`. Pass options
-  directly to `Plugin`. Custom options can still use `Config` and `ConfigOption`.
-- **Breaking** — replace `testtracing.Plugin(trace)` with `testtracing.Plugin(testtracing.WithTrace(trace))`.
-  Only `WithTrace` retains the full history for later queries.
-- **Breaking** — removed `Trace.AppendToRecord`. Use `cfg.Event(event)` during an attempt to notify all event
-  sinks. For trace-only annotations after the run, edit a copy returned by `Trace.Snapshot()`.
-- `testtracing.TraceRecord` now includes `Attempt`. Use named fields in struct literals.
-- Added execution trees and manual export with `Trace.Trees`, `Trace.WriteText` and `Trace.WriteJSON`.
-  Use `WithPrettyPrint` and `WithOutputDir` for automatic output per attempt, `WithFailureOnly` to limit
-  it to failures and `WithErrorHandler` to handle output errors.
-
 ## Core versions
 
 ### v1.26.0 — 2026-12-24
@@ -271,6 +246,98 @@ Plugin releases using these wrappers must depend on a core release with the Oper
 - Added explicit parallel settings so a case can override a runner's parallel default, including disabling it.
 
 ## Independently versioned plugins
+
+### testallure v0.49.0 — 2026-12-24
+
+- Updated the minimum Axiom core dependency to `v1.26.0`.
+- **Breaking** — `Plugin` now accepts `testallure.ConfigOption`. Replace `testallure.Plugin(opts...)` with
+  `testallure.Plugin(testallure.WithAllureOptions(opts...))` for native Allure options. `testallure.Plugin()`
+  keeps the same defaults.
+- Added [reporting options](plugins/testallure/docs/CONFIGURATION.md#plugin-options) to hide setup and teardown
+  steps independently (`WithoutSetupSteps`, `WithoutTeardownSteps`), omit Axiom artefacts (`WithoutAttachments`)
+  or disable automatic case and metadata mapping (`WithoutMetadata`).
+- Allure now leaves `cfg.Context.Data` available for user data.
+
+### testassert v0.38.0 — 2026-12-24
+
+- Updated the minimum Axiom core dependency to `v1.26.0`.
+- Added a [runnable example](plugins/testassert/example_test.go) that uses `cfg.Assert` to verify that a page
+  size parses successfully and matches the expected value.
+
+### testenv v0.11.0 — 2026-12-24
+
+- Updated the minimum Axiom core dependency to `v1.26.0`.
+
+### testexplain v0.26.0 — 2026-12-24
+
+- Updated the minimum Axiom core dependency to `v1.26.0`.
+- Fixed a race when taking a runner snapshot while parallel cases initialized shared resources.
+- `RuntimeExplanation` now includes `TBWraps` and `AttemptSinks` in Go and `tbWraps` and `attemptSinks` in JSON.
+  Use named fields in `RuntimeExplanation` literals.
+
+### testflags v0.13.0 — 2026-12-24
+
+- Updated the minimum Axiom core dependency to `v1.26.0`.
+
+### testjunit v0.10.0 — 2026-12-24
+
+- Updated the minimum Axiom core dependency to `v1.26.0`.
+- **Breaking** — renamed `testjunit.Option` to `testjunit.ConfigOption`. Update explicit option types
+  such as `[]testjunit.Option` to `[]testjunit.ConfigOption`. Calls using `With...` stay the same.
+
+### testleaks v0.9.0 — 2026-12-24
+
+- Updated the minimum Axiom core dependency to `v1.26.0`.
+- **Breaking** — renamed `testleaks.Option` to `testleaks.ConfigOption`. Update explicit option types
+  such as `[]testleaks.Option` to `[]testleaks.ConfigOption`. Calls using `With...` stay the same.
+
+### testlogger v0.40.0 — 2026-12-24
+
+- Updated the minimum Axiom core dependency to `v1.26.0`.
+- **Breaking** — renamed `testlogger.Option` to `testlogger.ConfigOption`. Update explicit option types
+  such as `[]testlogger.Option` to `[]testlogger.ConfigOption`. Calls using `With...` stay the same.
+
+### testotel v0.10.0 — 2026-12-24
+
+- Updated the minimum Axiom core dependency to `v1.26.0`.
+- **Breaking** — renamed `testotel.Option` to `testotel.ConfigOption`. Update explicit option types
+  such as `[]testotel.Option` to `[]testotel.ConfigOption`. Calls using `With...` stay the same.
+
+### testquarantine v0.20.0 — 2026-12-24
+
+- Updated the minimum Axiom core dependency to `v1.26.0`.
+- **Breaking** — removed `testquarantine.NewConfig`. Pass options directly to `testquarantine.Plugin`.
+  Custom options can still use `Config` and `ConfigOption`.
+
+### teststats v0.43.0 — 2026-12-24
+
+- Updated the minimum Axiom core dependency to `v1.26.0`.
+
+### testtags v0.41.0 — 2026-12-24
+
+- Updated the minimum Axiom core dependency to `v1.26.0`.
+- **Breaking** — removed `testtags.NewConfig`. Pass options directly to `testtags.Plugin`.
+  Custom options can still use `Config` and `ConfigOption`.
+
+### testtimeout v0.21.0 — 2026-12-24
+
+- Updated the minimum Axiom core dependency to `v1.26.0`.
+- **Breaking** — removed `testtimeout.NewConfig`. Pass options directly to `testtimeout.Plugin`.
+  Custom options can still use `Config` and `ConfigOption`.
+
+### testtracing v0.26.0 — 2026-12-24
+
+- Updated the minimum Axiom core dependency to `v1.26.0`.
+- **Breaking** — replace `testtracing.Plugin(trace)` with `testtracing.Plugin(testtracing.WithTrace(trace))`.
+  Use `WithTrace` to keep the full event history for snapshots and manual export.
+- **Breaking** — removed `Trace.AppendToRecord`. Use `cfg.Event(event)` during an attempt to notify all event
+  sinks. For trace-only annotations after the run, edit a copy returned by `Trace.Snapshot()`.
+- `TraceRecord` now includes `Attempt` with the final outcome once available. Use named fields in struct literals.
+- Added [execution trees](plugins/testtracing/docs/TREES.md) with `Trace.Trees()`. Each attempt has its own tree.
+  The failed attempt includes `case.retry` when Axiom schedules another attempt.
+- Use `Trace.WriteText` and `Trace.WriteJSON` for [manual export](plugins/testtracing/docs/OUTPUT.md#manual-export).
+  For automatic output, `WithPrettyPrint` prints each tree and `WithOutputDir` saves one JSON file per attempt.
+  `WithFailureOnly` limits automatic output to failures. `WithErrorHandler` receives output errors.
 
 ### testallure v0.48.0 — 2026-12-23
 
@@ -640,24 +707,24 @@ Plugin releases using these wrappers must depend on a core release with the Oper
 ### Plugin release index
 
 The table shows the first plugin version since 2026-03-26 and the latest version
-documented here as of 2026-12-23. Plugin versions are independent of the core version.
+documented here as of 2026-12-24. Plugin versions are independent of the core version.
 
 | Plugin           | First version in period | Latest version     |
 |------------------|-------------------------|--------------------|
-| `testallure`     | `v0.13.0`               | `v0.48.0`          |
-| `testassert`     | `v0.10.0`               | `v0.37.0`          |
-| `testenv`        | `v0.1.0`                | `v0.10.0`          |
-| `testexplain`    | `v0.1.0`                | `v0.25.0`          |
-| `testflags`      | `v0.1.0`                | `v0.12.0`          |
-| `testjunit`      | `v0.1.0`                | `v0.9.0`           |
-| `testleaks`      | `v0.1.0`                | `v0.8.0`           |
-| `testlogger`     | `v0.12.0`               | `v0.39.0`          |
-| `testotel`       | `v0.1.0`                | `v0.9.0`           |
-| `testquarantine` | `v0.1.0`                | `v0.19.0`          |
-| `teststats`      | `v0.13.0`               | `v0.42.0`          |
-| `testtags`       | `v0.13.0`               | `v0.40.0`          |
-| `testtimeout`    | `v0.1.0`                | `v0.20.0`          |
-| `testtracing`    | `v0.1.0`                | `v0.25.0`          |
+| `testallure`     | `v0.13.0`               | `v0.49.0`          |
+| `testassert`     | `v0.10.0`               | `v0.38.0`          |
+| `testenv`        | `v0.1.0`                | `v0.11.0`          |
+| `testexplain`    | `v0.1.0`                | `v0.26.0`          |
+| `testflags`      | `v0.1.0`                | `v0.13.0`          |
+| `testjunit`      | `v0.1.0`                | `v0.10.0`          |
+| `testleaks`      | `v0.1.0`                | `v0.9.0`           |
+| `testlogger`     | `v0.12.0`               | `v0.40.0`          |
+| `testotel`       | `v0.1.0`                | `v0.10.0`          |
+| `testquarantine` | `v0.1.0`                | `v0.20.0`          |
+| `teststats`      | `v0.13.0`               | `v0.43.0`          |
+| `testtags`       | `v0.13.0`               | `v0.41.0`          |
+| `testtimeout`    | `v0.1.0`                | `v0.21.0`          |
+| `testtracing`    | `v0.1.0`                | `v0.26.0`          |
 
 Notable plugin changes in this period:
 

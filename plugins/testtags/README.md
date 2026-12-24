@@ -32,7 +32,7 @@ in code or supply additional tags through the environment.
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testtags@v0.40.0
+go get github.com/Nikita-Filonov/axiom@v1.26.0 github.com/Nikita-Filonov/axiom/plugins/testtags@v0.41.0
 ```
 
 ---

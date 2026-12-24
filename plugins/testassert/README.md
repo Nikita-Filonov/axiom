@@ -32,7 +32,7 @@ Tests can describe checks through `cfg.Assert` and choose the assertion backend 
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testassert@v0.37.0
+go get github.com/Nikita-Filonov/axiom@v1.26.0 github.com/Nikita-Filonov/axiom/plugins/testassert@v0.38.0
 ```
 
 ---

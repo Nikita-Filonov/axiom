@@ -33,7 +33,7 @@ Inspect the raw events, print a tree in the terminal or save it as JSON.
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testtracing@v0.26.0
+go get github.com/Nikita-Filonov/axiom@v1.26.0 github.com/Nikita-Filonov/axiom/plugins/testtracing@v0.26.0
 ```
 
 ---
@@ -125,7 +125,7 @@ With automatic output alone, reuse the same plugin to [avoid duplicate output](d
 
 ## Lifecycle
 
-- The failed attempt's tree includes `case.retry` when Axiom emits it. The next attempt gets
+- When Axiom schedules a retry, the failed attempt's tree ends with `case.retry`. The next attempt gets
   a new tree with the same `RunID` and a new attempt number.
 - Automatic output runs when Axiom delivers the outcome, after native cleanup and the retry decision.
 - Use [teststats](../teststats) for aggregate outcomes and retry statistics.

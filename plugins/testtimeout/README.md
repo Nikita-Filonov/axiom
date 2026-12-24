@@ -33,7 +33,7 @@ The global `go test -timeout` still applies to the whole test binary.
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testtimeout@v0.20.0
+go get github.com/Nikita-Filonov/axiom@v1.26.0 github.com/Nikita-Filonov/axiom/plugins/testtimeout@v0.21.0
 ```
 
 ---
