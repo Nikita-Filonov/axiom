@@ -13,13 +13,14 @@ type outputWriter struct {
 	mu      sync.Mutex
 }
 
-func newOutputWriter(dir string, onError func(error)) *outputWriter {
-	if dir == "" {
+func newOutputWriter(settings Config) *outputWriter {
+	if settings.OutputDir == "" {
 		return nil
 	}
+
 	return &outputWriter{
-		dir:     dir,
-		onError: onError,
+		dir:     settings.OutputDir,
+		onError: settings.ErrorHandler,
 	}
 }
 

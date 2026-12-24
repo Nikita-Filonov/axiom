@@ -10,7 +10,7 @@ import "github.com/Nikita-Filonov/axiom"
 // a collector or output directory on a Config records each attempt once.
 func Plugin(options ...ConfigOption) axiom.Plugin {
 	settings := newConfig(options...)
-	output := newOutputWriter(settings.OutputDir, settings.ErrorHandler)
+	output := newOutputWriter(settings)
 
 	return func(cfg *axiom.Config) {
 		current, installed := installRecorder(cfg)

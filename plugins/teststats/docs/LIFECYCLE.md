@@ -33,7 +33,7 @@ case.start / case.skip
         Stats and JSON receive any late failure correction
 ```
 
-After each attempt write, the plugin rebuilds `run.json` from the saved attempts. Writes are synchronous.
+Each revision updates the attempt file first, then `run.json`. Both writes are synchronous.
 
 | State       | Available data                                                        |
 |-------------|-----------------------------------------------------------------------|
@@ -41,8 +41,8 @@ After each attempt write, the plugin rebuilds `run.json` from the saved attempts
 | `finished`  | Outcome and duration after the plugin's attempt cleanup               |
 | `finalized` | Outcome confirmed during parent cleanup. No further revisions.        |
 
-The attempt cleanup runs after cleanups registered later. A cleanup registered earlier by another plugin runs
-after it. Go can also mark cleanup panics and data races failed after attempt cleanups have run.
+An earlier-registered cleanup can still fail after the attempt reaches `finished`.
+Go can also report a cleanup panic or a data race after attempt cleanup.
 
 ### Late cleanup failure
 
@@ -92,16 +92,16 @@ unchanged. A newly saved attempt is retained even if the run update fails.
 
 ## File replacement
 
-```text
-serialize JSON → create temporary file in target directory → write → sync → close → rename
-```
+Each file is replaced separately. If the process stops between writes, the attempt file can
+be newer than `run.json`. Check the [revisions](JSON-FORMAT.md#attempt-1json) before using a saved summary.
 
-| Guarantee                                               | Scope                                                                                    |
-|---------------------------------------------------------|------------------------------------------------------------------------------------------|
-| Old or new whole file                                   | Local Unix filesystems with atomic rename. Other platforms follow `os.Rename` guarantees |
-| Failed replacement preserves the previous destination   | Until rename succeeds. Temporary files are removed on ordinary errors                    |
-| Completed writes survive later test-process termination | No guarantee against machine power loss. The directory is not synced                     |
-| Attempt and run updated together                        | Each file is replaced separately                                                         |
+| Situation                      | What a reader can expect                                                       |
+|--------------------------------|--------------------------------------------------------------------------------|
+| Read during replacement        | A complete old or new file on filesystems with atomic rename.                  |
+| Write fails before replacement | The previous file stays intact. The plugin tries to remove any temporary file. |
+| Test process exits             | Completed writes survive. Power loss can still cause data loss.                |
+
+Replacement follows the platform's `os.Rename` guarantees.
 
 ---
 
