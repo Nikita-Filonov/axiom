@@ -6,39 +6,46 @@ import (
 	"github.com/Nikita-Filonov/axiom"
 )
 
-func runWithTimeout(c *axiom.Config, cfg Config, next axiom.TestAction) {
-	deadline := time.Now().Add(cfg.Timeout)
-	if cfg.ContextDeadline {
-		cancel := applyContextDeadline(c, deadline)
+type attemptResult struct {
+	finishedAt time.Time
+	panicValue any
+}
+
+func (r attemptResult) timedOut(deadline time.Time) bool {
+	// A zero finish time means the body was still running when the timer fired.
+	return r.finishedAt.IsZero() || !r.finishedAt.Before(deadline)
+}
+
+func (settings Config) wrap(next axiom.TestAction) axiom.TestAction {
+	return func(cfg *axiom.Config) {
+		if cfg.Attempt.Decision.Kind != axiom.DecisionRun {
+			next(cfg)
+			return
+		}
+
+		runWithTimeout(cfg, settings, next)
+	}
+}
+
+func runWithTimeout(cfg *axiom.Config, settings Config, next axiom.TestAction) {
+	deadline := time.Now().Add(settings.Timeout)
+	if settings.ContextDeadline {
+		cancel := applyContextDeadline(cfg, deadline)
 		defer cancel()
 	}
 
-	type result struct {
-		panicValue    any
-		panicOccurred bool
-		finishedAt    time.Time
-	}
-	done := make(chan result, 1)
-
+	done := make(chan attemptResult, 1)
 	go func() {
-		outcome := result{}
 		defer func() {
-			outcome.finishedAt = time.Now()
-			done <- outcome
+			done <- attemptResult{panicValue: recover(), finishedAt: time.Now()}
 		}()
-		defer func() {
-			if r := recover(); r != nil {
-				outcome.panicValue, outcome.panicOccurred = r, true
-			}
-		}()
-
-		next(c)
+		next(cfg)
 	}()
 
 	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
 
-	var outcome result
+	var outcome attemptResult
 	select {
 	case outcome = <-done:
 	case <-timer.C:
@@ -46,17 +53,16 @@ func runWithTimeout(c *axiom.Config, cfg Config, next axiom.TestAction) {
 		select {
 		case outcome = <-done:
 		default:
-			reportTimeout(c, cfg)
-			return
 		}
 	}
 
 	// A body returning because its context expired must still fail the attempt.
-	if !outcome.finishedAt.Before(deadline) {
-		reportTimeout(c, cfg)
+	if outcome.timedOut(deadline) {
+		reportTimeout(cfg, settings)
 		return
 	}
-	if outcome.panicOccurred {
+
+	if outcome.panicValue != nil {
 		panic(outcome.panicValue)
 	}
 }

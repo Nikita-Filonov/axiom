@@ -7,17 +7,17 @@ import (
 	"github.com/Nikita-Filonov/axiom"
 )
 
-func reportTimeout(c *axiom.Config, cfg Config) {
-	if cfg.DumpGoroutines {
-		c.Artefact(axiom.NewTextArtefact("testtimeout-goroutines.txt", goroutineDump()))
+func reportTimeout(cfg *axiom.Config, settings Config) {
+	if settings.DumpGoroutines {
+		cfg.Artefact(axiom.NewTextArtefact("testtimeout-goroutines.txt", goroutineDump()))
 	}
 
-	message := cfg.Message
+	message := settings.Message
 	if message == "" {
-		message = fmt.Sprintf("testtimeout: case exceeded %s", cfg.Timeout)
+		message = fmt.Sprintf("testtimeout: case exceeded %s", settings.Timeout)
 	}
 
-	if t := c.T(); t != nil {
+	if t := cfg.T(); t != nil {
 		t.Errorf("%s", message)
 	}
 }

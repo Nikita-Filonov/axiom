@@ -11,6 +11,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestAttemptResult_OnlyCompletionBeforeDeadlineIsOnTime(t *testing.T) {
+	deadline := time.Now()
+	before := attemptResult{finishedAt: deadline.Add(-time.Nanosecond)}
+	at := attemptResult{finishedAt: deadline}
+	after := attemptResult{finishedAt: deadline.Add(time.Nanosecond)}
+	var running attemptResult
+
+	assert.False(t, before.timedOut(deadline))
+	assert.True(t, at.timedOut(deadline))
+	assert.True(t, after.timedOut(deadline))
+	assert.True(t, running.timedOut(deadline))
+}
+
 func TestRunWithTimeout_ContextDeadlineFailsAttemptWhenBodyReturnsOnCancellation(t *testing.T) {
 	orphan := &testing.T{}
 	cfg := &axiom.Config{RootT: orphan}

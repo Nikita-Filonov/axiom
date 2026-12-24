@@ -28,6 +28,19 @@ func TestPlugin_WithTimeout_AddsWrap(t *testing.T) {
 	assert.Len(t, cfg.Runtime.TestWraps, 1)
 }
 
+func TestPlugin_RunnerAndCaseTimeoutsNest(t *testing.T) {
+	runner := axiom.NewRunner(
+		axiom.WithRunnerPlugins(Plugin(WithTimeout(time.Minute))),
+	)
+	c := axiom.NewCase(
+		axiom.WithCasePlugins(Plugin(WithTimeout(time.Second))),
+	)
+
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
+		assert.Len(cfg.T(), cfg.Runtime.TestWraps, 2)
+	})
+}
+
 func TestPlugin_PreparedAttemptRuns(t *testing.T) {
 	cfg := &axiom.Config{
 		SubT:    t,

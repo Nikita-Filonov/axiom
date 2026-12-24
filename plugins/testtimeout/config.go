@@ -20,10 +20,10 @@ type Config struct {
 type ConfigOption func(*Config)
 
 // NewConfig returns timeout settings with goroutine dumps enabled by default.
-func NewConfig(opts ...ConfigOption) Config {
+func NewConfig(options ...ConfigOption) Config {
 	c := Config{DumpGoroutines: true}
-	for _, opt := range opts {
-		opt(&c)
+	for _, option := range options {
+		option(&c)
 	}
 
 	return c

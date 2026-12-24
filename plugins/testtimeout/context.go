@@ -7,14 +7,14 @@ import (
 	"github.com/Nikita-Filonov/axiom"
 )
 
-func applyContextDeadline(c *axiom.Config, deadline time.Time) func() {
-	c.Context.Normalize()
+func applyContextDeadline(cfg *axiom.Config, deadline time.Time) func() {
+	cfg.Context.Normalize()
 
 	var cancelRaw, cancelDB, cancelMQ, cancelRPC context.CancelFunc
-	c.Context.Raw, cancelRaw = context.WithDeadline(c.Context.Raw, deadline)
-	c.Context.DB, cancelDB = context.WithDeadline(c.Context.DB, deadline)
-	c.Context.MQ, cancelMQ = context.WithDeadline(c.Context.MQ, deadline)
-	c.Context.RPC, cancelRPC = context.WithDeadline(c.Context.RPC, deadline)
+	cfg.Context.Raw, cancelRaw = context.WithDeadline(cfg.Context.Raw, deadline)
+	cfg.Context.DB, cancelDB = context.WithDeadline(cfg.Context.DB, deadline)
+	cfg.Context.MQ, cancelMQ = context.WithDeadline(cfg.Context.MQ, deadline)
+	cfg.Context.RPC, cancelRPC = context.WithDeadline(cfg.Context.RPC, deadline)
 
 	return func() {
 		cancelRaw()

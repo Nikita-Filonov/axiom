@@ -33,7 +33,7 @@ The global `go test -timeout` still applies to the whole test binary.
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testtimeout@v0.19.0
+go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testtimeout@v0.20.0
 ```
 
 ---
@@ -42,6 +42,7 @@ go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/p
 
 The runner allows five seconds per attempt. Save the example as `timeout_test.go` and run
 `go test -v -count=1 timeout_test.go` with `AXIOM_TEST_TIMEOUT` unset.
+The [runnable example](example_test.go) checks the deadline on the RPC context.
 
 ```go
 package example_test

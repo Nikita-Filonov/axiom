@@ -7,21 +7,13 @@ import "github.com/Nikita-Filonov/axiom"
 // running in its goroutine. WithContextDeadline cancels its contexts, but does
 // not forcibly stop the body.
 func Plugin(options ...ConfigOption) axiom.Plugin {
-	cfg := NewConfig(options...)
+	settings := NewConfig(options...)
 
-	return func(e *axiom.Config) {
-		if cfg.Timeout <= 0 {
+	return func(cfg *axiom.Config) {
+		if settings.Timeout <= 0 {
 			return
 		}
 
-		e.Runtime.EmitTestWrap(func(next axiom.TestAction) axiom.TestAction {
-			return func(c *axiom.Config) {
-				if c.Attempt.Decision.Kind != axiom.DecisionRun {
-					next(c)
-					return
-				}
-				runWithTimeout(c, cfg, next)
-			}
-		})
+		cfg.Runtime.EmitTestWrap(settings.wrap)
 	}
 }
