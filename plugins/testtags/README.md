@@ -107,7 +107,8 @@ Each row starts with both tag variables unset.
 
 ## Configuration
 
-`Plugin` reads its options once. Repeated options append to the corresponding list.
+`Plugin` applies options in order and panics on a `nil` option.
+Repeated options append to the corresponding list.
 If the runner and case each install a filter, the case must pass both. The first exclusion reason wins.
 
 | Option                       | Behavior                                                      |
@@ -146,15 +147,14 @@ The filter runs during planning and again on each fresh attempt.
 
 ### What the plugin does
 
-When a case fails the filter, the plugin records a decision during installation. An explicit
-exclusion uses the following call.
+Go shows both an excluded case and a selected case with `WithCaseSkip` as skipped.
+The difference is visible in reports.
 
-```go
-cfg.Attempt.Exclude("excluded by tag filter")
-```
+| Case                                      | Allure, JUnit and `teststats` |
+|-------------------------------------------|-------------------------------|
+| Excluded by a tag filter                  | No result                     |
+| Passes the filter and uses `WithCaseSkip` | Skipped result                |
 
-- Go shows the excluded case as a native skip. Allure, JUnit and `teststats` produce no test result for it.
-- Observe `Attempt.Decision.Kind == DecisionExclude` or `EventTypeCaseExcluded` to identify a filter decision.
-  The reason is a diagnostic message.
-- Once a filter excludes a case, later plugins cannot undo it. A matching case with `WithCaseSkip`
-  remains selected and reports a skip. See [execution](../../docs/execution).
+Later plugins cannot undo an exclusion. To identify one, check `Attempt.Decision.Kind == DecisionExclude`
+or observe `EventTypeCaseExcluded`. Messages such as `excluded by tag filter` are for diagnostics.
+See [execution](../../docs/execution).

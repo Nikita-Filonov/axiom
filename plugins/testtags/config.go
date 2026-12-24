@@ -17,12 +17,15 @@ type Config struct {
 // ConfigOption configures tag filtering.
 type ConfigOption func(*Config)
 
-// NewConfig returns a tag filter with the supplied options.
-func NewConfig(options ...ConfigOption) Config {
+func newConfig(options ...ConfigOption) Config {
 	c := Config{}
 	for _, option := range options {
+		if option == nil {
+			panic("testtags: nil option")
+		}
 		option(&c)
 	}
+
 	return c
 }
 

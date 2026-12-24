@@ -1,22 +1,27 @@
-package testtags_test
+package testtags
 
 import (
 	"testing"
 
-	"github.com/Nikita-Filonov/axiom/plugins/testtags"
 	"github.com/stretchr/testify/assert"
 )
 
+func TestPlugin_RejectsNilOption(t *testing.T) {
+	assert.PanicsWithValue(t, "testtags: nil option", func() {
+		Plugin(nil)
+	})
+}
+
 func TestNewConfig_Defaults(t *testing.T) {
-	cfg := testtags.NewConfig()
+	cfg := newConfig()
 
 	assert.Empty(t, cfg.Include)
 	assert.Empty(t, cfg.Exclude)
 }
 
 func TestWithConfigInclude_Normalizes(t *testing.T) {
-	cfg := testtags.NewConfig(
-		testtags.WithConfigInclude(" FAST ", "Api", "db"),
+	cfg := newConfig(
+		WithConfigInclude(" FAST ", "Api", "db"),
 	)
 
 	assert.Equal(t, []string{"fast", "api", "db"}, cfg.Include)
@@ -24,8 +29,8 @@ func TestWithConfigInclude_Normalizes(t *testing.T) {
 }
 
 func TestWithConfigExclude_Normalizes(t *testing.T) {
-	cfg := testtags.NewConfig(
-		testtags.WithConfigExclude(" slow ", "   UI "),
+	cfg := newConfig(
+		WithConfigExclude(" slow ", "   UI "),
 	)
 
 	assert.Equal(t, []string{"slow", "ui"}, cfg.Exclude)
@@ -33,29 +38,29 @@ func TestWithConfigExclude_Normalizes(t *testing.T) {
 }
 
 func TestWithConfigInclude_MultipleCalls(t *testing.T) {
-	cfg := testtags.NewConfig(
-		testtags.WithConfigInclude("a"),
-		testtags.WithConfigInclude("b", "C"),
+	cfg := newConfig(
+		WithConfigInclude("a"),
+		WithConfigInclude("b", "C"),
 	)
 
 	assert.Equal(t, []string{"a", "b", "c"}, cfg.Include)
 }
 
 func TestWithConfigExclude_MultipleCalls(t *testing.T) {
-	cfg := testtags.NewConfig(
-		testtags.WithConfigExclude("x"),
-		testtags.WithConfigExclude("Y", "  Z "),
+	cfg := newConfig(
+		WithConfigExclude("x"),
+		WithConfigExclude("Y", "  Z "),
 	)
 
 	assert.Equal(t, []string{"x", "y", "z"}, cfg.Exclude)
 }
 
 func TestConfigFromEnv_ParsesIncludeExclude(t *testing.T) {
-	t.Setenv(testtags.AxiomTestTagsInclude, "fast, api , DB ")
-	t.Setenv(testtags.AxiomTestTagsExclude, "slow,  ui")
+	t.Setenv(AxiomTestTagsInclude, "fast, api , DB ")
+	t.Setenv(AxiomTestTagsExclude, "slow,  ui")
 
-	cfg := testtags.NewConfig(
-		testtags.ConfigFromEnv(),
+	cfg := newConfig(
+		ConfigFromEnv(),
 	)
 
 	assert.Equal(t, []string{"fast", "api", "db"}, cfg.Include)
@@ -63,11 +68,11 @@ func TestConfigFromEnv_ParsesIncludeExclude(t *testing.T) {
 }
 
 func TestConfigFromEnv_EmptyValues(t *testing.T) {
-	t.Setenv(testtags.AxiomTestTagsInclude, "")
-	t.Setenv(testtags.AxiomTestTagsExclude, "")
+	t.Setenv(AxiomTestTagsInclude, "")
+	t.Setenv(AxiomTestTagsExclude, "")
 
-	cfg := testtags.NewConfig(
-		testtags.ConfigFromEnv(),
+	cfg := newConfig(
+		ConfigFromEnv(),
 	)
 
 	assert.Empty(t, cfg.Include)
@@ -75,12 +80,12 @@ func TestConfigFromEnv_EmptyValues(t *testing.T) {
 }
 
 func TestConfig_CombinedOptions(t *testing.T) {
-	t.Setenv(testtags.AxiomTestTagsInclude, "net")
+	t.Setenv(AxiomTestTagsInclude, "net")
 
-	cfg := testtags.NewConfig(
-		testtags.WithConfigInclude("api"),
-		testtags.ConfigFromEnv(),
-		testtags.WithConfigExclude("slow"),
+	cfg := newConfig(
+		WithConfigInclude("api"),
+		ConfigFromEnv(),
+		WithConfigExclude("slow"),
 	)
 
 	assert.Equal(t, []string{"api", "net"}, cfg.Include)

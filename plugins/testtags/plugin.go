@@ -4,7 +4,7 @@ import "github.com/Nikita-Filonov/axiom"
 
 // Plugin excludes cases that fail the configured tag filter.
 func Plugin(options ...ConfigOption) axiom.Plugin {
-	settings := NewConfig(options...)
+	settings := newConfig(options...)
 
 	return func(cfg *axiom.Config) {
 		testTags := MapList(cfg.Meta.Tags)
