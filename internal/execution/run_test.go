@@ -256,6 +256,22 @@ func TestEngineNativeOutcomes(t *testing.T) {
 			require.NoError(t, json.Unmarshal(data, &snapshot))
 			require.NotEmpty(t, snapshot.Results)
 
+			var retries int
+			for _, event := range snapshot.Events {
+				if event.Type == AttemptRetryScheduled {
+					assert.Equal(t, DecisionRun, event.Decision.Kind)
+					retries++
+				}
+			}
+			switch mode {
+			case "cleanup", "child", "fail-skip", "panic":
+				assert.Equal(t, 2, retries)
+			case "retry":
+				assert.Equal(t, 1, retries)
+			default:
+				assert.Zero(t, retries)
+			}
+
 			last := snapshot.Results[len(snapshot.Results)-1]
 			if mode == "filter" {
 				assert.Equal(t, ResultNotSelected, last.Kind)

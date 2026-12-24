@@ -13,9 +13,12 @@ const (
 
 	// AttemptExecutionFinished closes the executable scope, before native cleanup.
 	AttemptExecutionFinished EventType = "attempt.execution.finished"
+
+	// AttemptRetryScheduled follows completion of a failed attempt, before the retry delay.
+	AttemptRetryScheduled EventType = "attempt.retry.scheduled"
 )
 
-// Event reports a non-terminal lifecycle boundary. Decision is the submitted
+// Event reports an execution or scheduling fact. Decision is the submitted
 // instruction. Message describes a recovered panic.
 //
 // Observers must be concurrency-safe and must not run test actions or register

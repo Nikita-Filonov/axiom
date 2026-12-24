@@ -69,6 +69,8 @@ func TestEventContext_FollowsLifecycleScope(t *testing.T) {
 	t.Run("scope", func(t *testing.T) {
 		runner.RunCase(t, c, func(cfg *axiom.Config) {
 			fixture.Get(cfg)
+			fixture.Get(cfg)
+			resource.Get(cfg.Runner)
 		})
 	})
 
@@ -82,14 +84,14 @@ func TestEventContext_FollowsLifecycleScope(t *testing.T) {
 
 	for _, kind := range []axiom.EventType{
 		axiom.EventTypeCaseStart, axiom.EventTypeCaseFinish,
-		axiom.EventTypeFixtureSetupStart, axiom.EventTypeFixtureCleanupFinish,
+		axiom.EventTypeFixtureSetupStart, axiom.EventTypeFixtureCacheHit, axiom.EventTypeFixtureCleanupFinish,
 	} {
 		assert.Equal(t, want, contexts[kind], "%s", kind)
 	}
 
 	for _, kind := range []axiom.EventType{
 		axiom.EventTypeRunnerBeforeAllStart, axiom.EventTypeRunnerAfterAllFinish,
-		axiom.EventTypeResourceSetupStart, axiom.EventTypeResourceCleanupFinish,
+		axiom.EventTypeResourceSetupStart, axiom.EventTypeResourceCacheHit, axiom.EventTypeResourceCleanupFinish,
 	} {
 		require.Contains(t, contexts, kind)
 		assert.Zero(t, contexts[kind], "%s", kind)

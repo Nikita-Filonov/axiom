@@ -175,7 +175,8 @@ A fixture can depend on other fixtures. Their setup order determines the default
 ### Lifecycle guarantees
 
 - The first lookup runs setup and caches the result for this `Config`.
-- Later lookups reuse it without registering another cleanup.
+- Later lookups emit [`fixture.cache.hit`](../events#cache-lookups-and-retries) and reuse the value
+  without registering another cleanup.
 - Every retry gets its own cache and cleanup list.
 
 By default, fixtures clean up in reverse setup order (LIFO). This keeps dependencies alive until their users finish.

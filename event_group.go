@@ -7,7 +7,7 @@ type EventGroup string
 const (
 	// EventGroupRunner covers the runner's BeforeAll and AfterAll phases.
 	EventGroupRunner EventGroup = "runner"
-	// EventGroupCase covers attempt execution, skips and exclusions.
+	// EventGroupCase covers attempt execution, retries, skips and exclusions.
 	EventGroupCase EventGroup = "case"
 	// EventGroupStep covers named steps.
 	EventGroupStep EventGroup = "step"
@@ -15,9 +15,9 @@ const (
 	EventGroupSetup EventGroup = "setup"
 	// EventGroupTeardown covers calls to [Config.Teardown].
 	EventGroupTeardown EventGroup = "teardown"
-	// EventGroupFixture covers fixture setup and cleanup.
+	// EventGroupFixture covers fixture lookups, setup and cleanup.
 	EventGroupFixture EventGroup = "fixture"
-	// EventGroupResource covers resource setup and cleanup.
+	// EventGroupResource covers resource lookups, setup and cleanup.
 	EventGroupResource EventGroup = "resource"
 
 	// EventGroupLog covers log entries.

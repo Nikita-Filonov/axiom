@@ -22,6 +22,9 @@ const (
 	EventTypeCaseStart EventType = "case.start"
 	// EventTypeCaseFinish records the end of an attempt, including one with a recovered panic.
 	EventTypeCaseFinish EventType = "case.finish"
+	// EventTypeCaseRetry records the decision to retry a failed attempt.
+	// It carries that attempt's context after its outcome and before the retry delay.
+	EventTypeCaseRetry EventType = "case.retry"
 	// EventTypeCasePanic records a panic recovered while running a case attempt.
 	EventTypeCasePanic EventType = "case.panic"
 	// EventTypeCaseSkip records a policy skip before reporting wrappers run,
@@ -53,6 +56,8 @@ const (
 	// EventTypeTeardownPanic records a panic recovered during a teardown operation.
 	EventTypeTeardownPanic EventType = "teardown.panic"
 
+	// EventTypeFixtureCacheHit records a lookup that finds a cached fixture value.
+	EventTypeFixtureCacheHit EventType = "fixture.cache.hit"
 	// EventTypeFixtureSetupStart records the start of fixture construction.
 	EventTypeFixtureSetupStart EventType = "fixture.setup.start"
 	// EventTypeFixtureSetupFinish records successful fixture construction and caching.
@@ -67,6 +72,12 @@ const (
 	// EventTypeFixtureCleanupPanic records a panic in fixture cleanup before it is rethrown.
 	EventTypeFixtureCleanupPanic EventType = "fixture.cleanup.panic"
 
+	// EventTypeResourceCacheHit records a lookup that finds a cached resource value.
+	EventTypeResourceCacheHit EventType = "resource.cache.hit"
+	// EventTypeResourceSetupWait records a caller joining an unfinished resource setup.
+	EventTypeResourceSetupWait EventType = "resource.setup.wait"
+	// EventTypeResourceSetupRetry records a new setup after a failed or interrupted one.
+	EventTypeResourceSetupRetry EventType = "resource.setup.retry"
 	// EventTypeResourceSetupStart records the start of resource construction.
 	EventTypeResourceSetupStart EventType = "resource.setup.start"
 	// EventTypeResourceSetupFinish records successful resource construction and caching.
@@ -107,6 +118,7 @@ func (t EventType) Group() EventGroup {
 		return EventGroupRunner
 	case EventTypeCaseStart,
 		EventTypeCaseFinish,
+		EventTypeCaseRetry,
 		EventTypeCasePanic,
 		EventTypeCaseSkip,
 		EventTypeCaseExcluded:
@@ -123,14 +135,18 @@ func (t EventType) Group() EventGroup {
 		EventTypeTeardownFinish,
 		EventTypeTeardownPanic:
 		return EventGroupTeardown
-	case EventTypeFixtureSetupStart,
+	case EventTypeFixtureCacheHit,
+		EventTypeFixtureSetupStart,
 		EventTypeFixtureSetupFinish,
 		EventTypeFixtureSetupFailed,
 		EventTypeFixtureCleanupStart,
 		EventTypeFixtureCleanupFinish,
 		EventTypeFixtureCleanupPanic:
 		return EventGroupFixture
-	case EventTypeResourceSetupStart,
+	case EventTypeResourceCacheHit,
+		EventTypeResourceSetupWait,
+		EventTypeResourceSetupRetry,
+		EventTypeResourceSetupStart,
 		EventTypeResourceSetupFinish,
 		EventTypeResourceSetupFailed,
 		EventTypeResourceCleanupStart,
@@ -163,10 +179,10 @@ func (t EventType) IsSetup() bool { return t.Group() == EventGroupSetup }
 // IsTeardown reports whether t describes a [Config.Teardown] call.
 func (t EventType) IsTeardown() bool { return t.Group() == EventGroupTeardown }
 
-// IsFixture reports whether t describes fixture setup or cleanup.
+// IsFixture reports whether t describes a fixture lookup, setup or cleanup.
 func (t EventType) IsFixture() bool { return t.Group() == EventGroupFixture }
 
-// IsResource reports whether t describes resource setup or cleanup.
+// IsResource reports whether t describes a resource lookup, setup or cleanup.
 func (t EventType) IsResource() bool { return t.Group() == EventGroupResource }
 
 // IsLog reports whether t records a log entry.
@@ -178,8 +194,8 @@ func (t EventType) IsAssert() bool { return t.Group() == EventGroupAssert }
 // IsArtefact reports whether t records an artefact.
 func (t EventType) IsArtefact() bool { return t.Group() == EventGroupArtefact }
 
-// IsLifecycle reports whether t describes a built-in lifecycle transition,
-// including a case skip or exclusion.
+// IsLifecycle reports whether t describes a built-in lifecycle event,
+// including lookups, retries, skips and exclusions.
 func (t EventType) IsLifecycle() bool {
 	switch t.Group() {
 	case EventGroupRunner,

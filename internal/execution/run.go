@@ -57,6 +57,8 @@ func (r runner) runAttempts(parent *testing.T, spec Spec, sequential bool) {
 			return
 		}
 
+		// Only the scheduler knows that a completed attempt will be retried.
+		a.dispatch(Event{Type: AttemptRetryScheduled, Decision: spec.Decision})
 		spec = r.next(number + 1)
 	}
 }

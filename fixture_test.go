@@ -186,7 +186,9 @@ func TestGetFixture_HappyPath(t *testing.T) {
 	requireEventTypes(t, events,
 		axiom.EventTypeFixtureSetupStart,
 		axiom.EventTypeFixtureSetupFinish,
+		axiom.EventTypeFixtureCacheHit,
 	)
+	assert.Equal(t, "num", events[2].Name)
 
 	cfg.Fixtures.Teardown(cfg)
 	assert.True(t, cleanupCalled, "cleanup must be executed")
@@ -194,6 +196,7 @@ func TestGetFixture_HappyPath(t *testing.T) {
 	requireEventTypes(t, events,
 		axiom.EventTypeFixtureSetupStart,
 		axiom.EventTypeFixtureSetupFinish,
+		axiom.EventTypeFixtureCacheHit,
 		axiom.EventTypeFixtureCleanupStart,
 		axiom.EventTypeFixtureCleanupFinish,
 	)
@@ -530,8 +533,8 @@ func TestGetFixture_CachedValueWrongType_EmitsFailedFact(t *testing.T) {
 	runFixtureFatal(func() { _ = axiom.GetFixture[int](cfg, "x") })
 
 	assert.Equal(t, 1, calls, "cached lookup with wrong type must not re-run the factory")
-	requireEventTypes(t, events, axiom.EventTypeFixtureSetupFailed)
-	assert.Equal(t, "unexpected type", events[0].Message)
+	requireEventTypes(t, events, axiom.EventTypeFixtureCacheHit, axiom.EventTypeFixtureSetupFailed)
+	assert.Equal(t, "unexpected type", events[1].Message)
 }
 
 func TestGetFixture_FactoryError_DoesNotRegisterCleanup(t *testing.T) {

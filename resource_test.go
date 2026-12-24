@@ -105,7 +105,10 @@ func TestGetResource_HappyPath(t *testing.T) {
 	requireEventTypes(t, events,
 		axiom.EventTypeResourceSetupStart,
 		axiom.EventTypeResourceSetupFinish,
+		axiom.EventTypeResourceCacheHit,
 	)
+	assert.Equal(t, "num", events[2].Name)
+	assert.Zero(t, events[2].Context)
 
 	runner.Resources.Teardown(runner)
 	assert.True(t, cleanupCalled)
@@ -113,6 +116,7 @@ func TestGetResource_HappyPath(t *testing.T) {
 	requireEventTypes(t, events,
 		axiom.EventTypeResourceSetupStart,
 		axiom.EventTypeResourceSetupFinish,
+		axiom.EventTypeResourceCacheHit,
 		axiom.EventTypeResourceCleanupStart,
 		axiom.EventTypeResourceCleanupFinish,
 	)
@@ -319,9 +323,11 @@ func TestGetResource_FactoryError(t *testing.T) {
 		}),
 	)
 
-	_, err := axiom.GetResource[int](runner, "x")
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "failed")
+	for range 2 {
+		_, err := axiom.GetResource[int](runner, "x")
+		assert.EqualError(t, err, `resource "x" failed: boom`)
+	}
+
 	requireEventTypes(t, events,
 		axiom.EventTypeResourceSetupStart,
 		axiom.EventTypeResourceSetupFailed,

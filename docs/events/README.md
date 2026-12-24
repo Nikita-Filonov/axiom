@@ -145,12 +145,13 @@ even when a test triggers resource setup. JSON omits empty fields and an empty `
 
 The event type names the subject and the phase or outcome.
 
-- `case.start`, `case.finish`, `case.panic`, `case.skip`, `case.excluded`
+- `case.start`, `case.finish`, `case.retry`, `case.panic`, `case.skip`, `case.excluded`
 - `step.start`, `step.finish`, `step.panic`
 - `setup.start`, `setup.finish`, `setup.panic`
 - `teardown.start`, `teardown.finish`, `teardown.panic`
-- `fixture.setup.start`, `fixture.setup.finish`, `fixture.setup.failed`
+- `fixture.cache.hit`, `fixture.setup.start`, `fixture.setup.finish`, `fixture.setup.failed`
 - `fixture.cleanup.start`, `fixture.cleanup.finish`, `fixture.cleanup.panic`
+- `resource.cache.hit`, `resource.setup.wait`, `resource.setup.retry`
 - `resource.setup.start`, `resource.setup.finish`, `resource.setup.failed`
 - `resource.cleanup.start`, `resource.cleanup.finish`, `resource.cleanup.panic`
 - `runner.before-all.start`, `runner.before-all.finish`, `runner.before-all.panic`
@@ -163,6 +164,33 @@ The event type names the subject and the phase or outcome.
 | Filter exclusion                | `case.excluded` after the native subtest ends. No test outcome or `case.start` or `case.finish`. Do not register cleanup on the finished test.          |
 
 Use the event type to distinguish these decisions without parsing `Message`.
+
+#### Cache lookups and retries
+
+| Event                  | When it fires                                                                 |
+|------------------------|-------------------------------------------------------------------------------|
+| `fixture.cache.hit`    | A lookup finds a value in the current attempt's fixture cache.                |
+| `resource.cache.hit`   | A lookup finds a value in the runner's resource cache.                        |
+| `resource.setup.wait`  | One caller joins an unfinished setup and waits for its result.                |
+| `resource.setup.retry` | A lookup starts a new setup after a failed or interrupted constructor.        |
+| `case.retry`           | The scheduler decides to retry after receiving the failed attempt's outcome.  |
+
+Cache hits carry the fixture or resource name in `Name`, even if the requested Go type is wrong.
+Reading a cached error emits neither a cache hit nor a wait. Subscribe on the runner to observe
+[shared resources](../resource#concurrency-model).
+
+With [`SetupFailureModeRetry`](../policies#resource-setup), a resource emits `resource.setup.retry`
+only when another lookup actually starts setup.
+
+```text
+First lookup  → resource.setup.start → resource.setup.failed
+Next lookup   → resource.setup.retry → resource.setup.start → resource.setup.finish
+Later lookup  → resource.cache.hit
+```
+
+`case.retry` carries the failed attempt's `Context`. It arrives after the attempt sinks run and
+before the [retry delay](../retry#lifecycle). The native test has finished. Do not use its
+`testing.T` in the callback.
 
 #### Fact events
 
@@ -200,13 +228,14 @@ func reportFailure(e axiom.Event) {
 | `EventGroupStep`     | `IsStep()`       | A named step                         |
 | `EventGroupSetup`    | `IsSetup()`      | A call to `cfg.Setup`                |
 | `EventGroupTeardown` | `IsTeardown()`   | A call to `cfg.Teardown`             |
-| `EventGroupFixture`  | `IsFixture()`    | Fixture setup and cleanup            |
-| `EventGroupResource` | `IsResource()`   | Resource setup and cleanup           |
+| `EventGroupFixture`  | `IsFixture()`    | Fixture lookups, setup and cleanup   |
+| `EventGroupResource` | `IsResource()`   | Resource lookups, setup and cleanup  |
 | `EventGroupLog`      | `IsLog()`        | A log entry                          |
 | `EventGroupAssert`   | `IsAssert()`     | An assertion                         |
 | `EventGroupArtefact` | `IsArtefact()`   | An artefact                          |
 
-- **Lifecycle** — `IsLifecycle()` includes skips and exclusions. It returns `false` for logs, assertions and artefacts.
+- **Lifecycle** — `IsLifecycle()` includes cache hits, waits, retries, skips and exclusions.
+  It returns `false` for logs, assertions and artefacts.
 - **Boundaries** — `IsStart()` and `IsFinish()` match explicit start and finish events. A finish can follow a panic.
 - **Failures** — `IsFailure()` includes every `IsPanic()` event plus `fixture.setup.failed` and `resource.setup.failed`.
   Use `AttemptOutcome` for the final test status.

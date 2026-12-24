@@ -255,6 +255,9 @@ and before sharing the runner across goroutines. Keep the registry and its polic
   the original error. The first lookup after notification starts a new setup.
 - All successful callers share one cached instance. Axiom registers its cleanup once per runner.
 
+Use [resource events](../events#cache-lookups-and-retries) to distinguish cache hits, callers waiting
+on setup and new setup attempts.
+
 Resource values themselves must still be safe for the way tests use them. If parallel tests share a resource and mutate
 it, the resource must provide its own synchronization.
 

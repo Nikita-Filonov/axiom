@@ -24,6 +24,7 @@ func TestEventType_Classification(t *testing.T) {
 
 		{axiom.EventTypeCaseStart, "case.start", axiom.EventGroupCase, "start"},
 		{axiom.EventTypeCaseFinish, "case.finish", axiom.EventGroupCase, "finish"},
+		{axiom.EventTypeCaseRetry, "case.retry", axiom.EventGroupCase, "retry"},
 		{axiom.EventTypeCasePanic, "case.panic", axiom.EventGroupCase, "panic"},
 		{axiom.EventTypeCaseSkip, "case.skip", axiom.EventGroupCase, "skip"},
 		{axiom.EventTypeCaseExcluded, "case.excluded", axiom.EventGroupCase, "excluded"},
@@ -40,6 +41,7 @@ func TestEventType_Classification(t *testing.T) {
 		{axiom.EventTypeTeardownFinish, "teardown.finish", axiom.EventGroupTeardown, "finish"},
 		{axiom.EventTypeTeardownPanic, "teardown.panic", axiom.EventGroupTeardown, "panic"},
 
+		{axiom.EventTypeFixtureCacheHit, "fixture.cache.hit", axiom.EventGroupFixture, "hit"},
 		{axiom.EventTypeFixtureSetupStart, "fixture.setup.start", axiom.EventGroupFixture, "start"},
 		{axiom.EventTypeFixtureSetupFinish, "fixture.setup.finish", axiom.EventGroupFixture, "finish"},
 		{axiom.EventTypeFixtureSetupFailed, "fixture.setup.failed", axiom.EventGroupFixture, "failed"},
@@ -47,6 +49,9 @@ func TestEventType_Classification(t *testing.T) {
 		{axiom.EventTypeFixtureCleanupFinish, "fixture.cleanup.finish", axiom.EventGroupFixture, "finish"},
 		{axiom.EventTypeFixtureCleanupPanic, "fixture.cleanup.panic", axiom.EventGroupFixture, "panic"},
 
+		{axiom.EventTypeResourceCacheHit, "resource.cache.hit", axiom.EventGroupResource, "hit"},
+		{axiom.EventTypeResourceSetupWait, "resource.setup.wait", axiom.EventGroupResource, "wait"},
+		{axiom.EventTypeResourceSetupRetry, "resource.setup.retry", axiom.EventGroupResource, "retry"},
 		{axiom.EventTypeResourceSetupStart, "resource.setup.start", axiom.EventGroupResource, "start"},
 		{axiom.EventTypeResourceSetupFinish, "resource.setup.finish", axiom.EventGroupResource, "finish"},
 		{axiom.EventTypeResourceSetupFailed, "resource.setup.failed", axiom.EventGroupResource, "failed"},
@@ -110,4 +115,42 @@ func ExampleEventType_Group() {
 	// Output:
 	// setups: 1
 	// steps: 2
+}
+
+func ExampleEventTypeResourceSetupRetry() {
+	ready := false
+	connect := func(*axiom.Runner) (string, func(), error) {
+		if !ready {
+			return "", nil, fmt.Errorf("database starting")
+		}
+		return "connected", nil, nil
+	}
+	db := axiom.DefineResource(
+		"db",
+		connect,
+		axiom.WithResourceSetup(axiom.WithSetupFailure(axiom.SetupFailureModeRetry)),
+	)
+
+	runner := axiom.NewRunner(
+		axiom.WithRunnerResources(db),
+		axiom.WithRunnerRuntime(
+			axiom.WithRuntimeEventSink(func(e axiom.Event) {
+				switch e.Type {
+				case axiom.EventTypeResourceSetupRetry, axiom.EventTypeResourceCacheHit:
+					fmt.Println(e.Type, e.Name)
+				}
+			}),
+		),
+	)
+
+	_, err := db.TryGet(runner)
+	fmt.Println(err)
+
+	ready = true
+	db.Get(runner)
+	db.Get(runner)
+	// Output:
+	// resource "db" failed: database starting
+	// resource.setup.retry db
+	// resource.cache.hit db
 }

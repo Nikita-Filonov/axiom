@@ -126,10 +126,11 @@ attempt finishes
 ├── passed or skipped   → stop
 └── failed
     ├── limit reached   → stop
-    └── attempts left   → wait for Delay → prepare a fresh Config
+    └── attempts left   → case.retry → wait for Delay → prepare a fresh Config
 ```
 
 - A [declarative skip](../skip), a filter exclusion or a native `-run` deselection stops retries.
+- [`case.retry`](../events#cache-lookups-and-retries) identifies the failed attempt that triggered the retry.
 - Each retry gets a fresh [Config](../config), local state and [fixture cache](../fixture).
   Plugins install again, hooks run again and the attempt cleans up its own fixtures.
 - The run keeps the same `cfg.Attempt.RunID` and shares [runner resources](../resource) across attempts.

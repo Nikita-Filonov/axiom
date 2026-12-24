@@ -112,6 +112,9 @@ func GetFixture[T any](cfg *Config, name string) T {
 
 	cfg.Fixtures.Normalize()
 	if value, ok := cfg.Fixtures.cache[name]; ok {
+		if len(cfg.Runtime.EventSinks) > 0 {
+			cfg.Event(NewEvent(EventTypeFixtureCacheHit, WithEventName(name)))
+		}
 		return fixtureValue[T](cfg, name, value)
 	}
 

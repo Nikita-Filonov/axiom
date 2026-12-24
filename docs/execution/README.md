@@ -290,6 +290,7 @@ The main case events are listed below.
 |-----------------|------------------------------------------------------|
 | `case.start`    | selected Run attempt entered execution               |
 | `case.finish`   | executable callbacks unwound. Native work may remain |
+| `case.retry`    | scheduler chose to retry the failed attempt          |
 | `case.panic`    | engine recovered a callback panic                    |
 | `case.skip`     | selected declarative skip, emitted before TestWrap   |
 | `case.excluded` | filter exclusion completed without a test outcome    |
@@ -366,7 +367,8 @@ attempt number < MaxAttempts
 Skips, exclusions, native deselections, passed attempts, and pending parallel attempts do not retry. A failed attempt
 still makes the overall Go test fail even if a later retry passes.
 
-Preparation is lazy. Attempt 2 is not built until attempt 1 has completed and needs a retry.
+The scheduler emits [`case.retry`](../events#cache-lookups-and-retries) after the failed attempt's
+outcome and before the delay. It prepares the next attempt only after the delay.
 
 ### Parallel retry layout
 
@@ -504,8 +506,8 @@ type Spec struct {
 }
 ```
 
-`Observe` carries non-terminal engine facts. `Complete` carries at most one terminal Result after confirmed native
-completion or selection.
+`Observe` carries execution and scheduling facts. `Complete` carries at most one terminal Result after
+confirmed native completion or selection. A retry decision can reach `Observe` after `Complete`.
 
 | File                                                                         | Responsibility                                    |
 |------------------------------------------------------------------------------|---------------------------------------------------|
@@ -516,7 +518,7 @@ completion or selection.
 | [`internal/execution/run.go`](../../internal/execution/run.go)               | parallel container and retry loop                 |
 | [`internal/execution/attempt.go`](../../internal/execution/attempt.go)       | native subtest, callback gate, and unwinding      |
 | [`internal/execution/completion.go`](../../internal/execution/completion.go) | confirmed completion and retry eligibility        |
-| [`internal/execution/event.go`](../../internal/execution/event.go)           | non-terminal lifecycle facts                      |
+| [`internal/execution/event.go`](../../internal/execution/event.go)           | execution and scheduling facts                    |
 | [`internal/execution/result.go`](../../internal/execution/result.go)         | terminal selection/result contract                |
 | [`internal/execution/outcome.go`](../../internal/execution/outcome.go)       | native status and timing                          |
 

@@ -1,6 +1,7 @@
 package axiom_test
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -347,15 +348,20 @@ func TestExecution_RetryIdentityHelperProcess(t *testing.T) {
 
 	var pluginConfigs []*axiom.Config
 	var actionAttempts []axiom.Attempt
-	var starts []axiom.EventContext
+	var events []axiom.Event
+	var order []string
 	var wrappers []*loggingTB
 	runnerOptions := []axiom.RunnerOption{
 		axiom.WithRunnerRetry(axiom.WithRetryTimes(3)),
 		axiom.WithRunnerRuntime(
 			axiom.WithRuntimeEventSink(func(e axiom.Event) {
-				if e.Type == axiom.EventTypeCaseStart {
-					starts = append(starts, e.Context)
+				if e.Type.IsCase() {
+					events = append(events, e)
+					order = append(order, e.Type.String())
 				}
+			}),
+			axiom.WithRuntimeAttemptSink(func(axiom.Attempt) {
+				order = append(order, "outcome")
 			}),
 		),
 		axiom.WithRunnerPlugins(func(cfg *axiom.Config) {
@@ -379,10 +385,14 @@ func TestExecution_RetryIdentityHelperProcess(t *testing.T) {
 		assert.NotSame(t, wrappers[0].TB, wrappers[1].TB)
 		runID := pluginConfigs[0].Attempt.RunID
 		require.NotEmpty(t, runID)
-		require.Equal(t, []axiom.EventContext{
-			{RunID: runID, Attempt: 1},
-			{RunID: runID, Attempt: 2},
-		}, starts)
+		require.Equal(t, []string{
+			"case.start", "case.finish", "outcome", "case.retry",
+			"case.start", "case.finish", "outcome",
+		}, order)
+		require.Equal(t, axiom.EventContext{RunID: runID, Attempt: 1}, events[0].Context)
+		require.Equal(t, events[0].Context, events[2].Context, "retry identifies the failed attempt")
+		require.Equal(t, axiom.EventContext{RunID: runID, Attempt: 2}, events[3].Context)
+
 		matches := true
 		for number, cfg := range pluginConfigs {
 			matches = assert.Equal(t, runID, cfg.Attempt.RunID) && matches
@@ -561,12 +571,12 @@ const caseExecutionHelperEnv = "AXIOM_CASE_EXECUTION_HELPER"
 func runCaseExecutionHelper(t *testing.T, testName string, env ...string) (string, error) {
 	t.Helper()
 
-	cmd := exec.Command(
-		os.Args[0],
-		"-test.run=^"+testName+"$",
-		"-test.parallel=4",
-		"-test.v",
-	)
+	args := []string{"-test.run=^" + testName + "$", "-test.parallel=4", "-test.v"}
+	if f := flag.Lookup("test.gocoverdir"); f != nil && f.Value.String() != "" {
+		args = append(args, "-test.gocoverdir="+f.Value.String())
+	}
+
+	cmd := exec.Command(os.Args[0], args...)
 	cmd.Env = append(os.Environ(), caseExecutionHelperEnv+"=1")
 	cmd.Env = append(cmd.Env, env...)
 

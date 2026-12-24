@@ -7,6 +7,7 @@ type resourceSetup struct {
 	err   error
 	done  chan struct{}
 	value any
+	retry bool
 }
 
 func resolveResource(runner *Runner, name string) (any, error) {
@@ -16,6 +17,9 @@ func resolveResource(runner *Runner, name string) (any, error) {
 	r.mu.Lock()
 	if value, ok := r.cache[name]; ok {
 		r.mu.Unlock()
+		if len(runner.Runtime.EventSinks) > 0 {
+			runner.Runtime.event(NewEvent(EventTypeResourceCacheHit, WithEventName(name)))
+		}
 		return value, nil
 	}
 
@@ -32,18 +36,30 @@ func resolveResource(runner *Runner, name string) (any, error) {
 		return nil, fmt.Errorf("resource %q not found", name)
 	}
 
-	if setup, ok := r.setups[name]; ok {
+	// A nil entry marks a pending retry without retaining the failed result.
+	previous, exists := r.setups[name]
+	if previous != nil {
 		r.mu.Unlock()
-		<-setup.done
-		return setup.value, setup.err
+		return previous.wait(runner, name)
 	}
 
-	setup := &resourceSetup{done: make(chan struct{})}
+	setup := &resourceSetup{done: make(chan struct{}), retry: exists}
 	r.setups[name] = setup
 	r.mu.Unlock()
 
 	setup.run(runner, name, resource)
 	return setup.value, setup.err
+}
+
+func (s *resourceSetup) wait(runner *Runner, name string) (any, error) {
+	select {
+	case <-s.done:
+	default:
+		runner.Runtime.event(NewEvent(EventTypeResourceSetupWait, WithEventName(name)))
+		<-s.done
+	}
+
+	return s.value, s.err
 }
 
 func (s *resourceSetup) run(runner *Runner, name string, resource Resource) {
@@ -52,7 +68,7 @@ func (s *resourceSetup) run(runner *Runner, name string, resource Resource) {
 		r := &runner.Resources
 		if s.err != nil && r.options[name].setup.Failure == SetupFailureModeRetry {
 			r.mu.Lock()
-			delete(r.setups, name)
+			r.setups[name] = nil
 			r.mu.Unlock()
 		}
 	}()
@@ -79,6 +95,10 @@ func (s *resourceSetup) build(runner *Runner, name string, resource Resource) er
 		}
 		close(s.done)
 	}()
+
+	if s.retry {
+		runner.Runtime.event(NewEvent(EventTypeResourceSetupRetry, WithEventName(name)))
+	}
 
 	runner.Runtime.event(NewEvent(EventTypeResourceSetupStart, WithEventName(name)))
 	value, cleanup, err := resource(runner)

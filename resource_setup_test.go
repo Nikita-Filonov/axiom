@@ -51,13 +51,17 @@ func TestResourceSetup_RetryOnNextLookup(t *testing.T) {
 	requireEventTypes(t, events,
 		axiom.EventTypeResourceSetupStart,
 		axiom.EventTypeResourceSetupFailed,
+		axiom.EventTypeResourceSetupRetry,
 		axiom.EventTypeResourceSetupStart,
 		axiom.EventTypeResourceSetupFinish,
+		axiom.EventTypeResourceCacheHit,
 		axiom.EventTypeRunnerAfterAllStart,
 		axiom.EventTypeResourceCleanupStart,
 		axiom.EventTypeResourceCleanupFinish,
 		axiom.EventTypeRunnerAfterAllFinish,
 	)
+	assert.Equal(t, "db", events[2].Name)
+	assert.Zero(t, events[2].Context)
 }
 
 func TestResourceSetup_IndependentDefinitions(t *testing.T) {
@@ -127,7 +131,21 @@ func TestResourceSetup_ConcurrentCallersShareEachAttempt(t *testing.T) {
 			build,
 			axiom.WithResourceSetup(axiom.WithSetupFailure(axiom.SetupFailureModeRetry)),
 		)
-		runner := axiom.NewRunner(axiom.WithRunnerResources(db))
+		var waits, retries atomic.Int32
+		sink := func(e axiom.Event) {
+			assert.Equal(t, "db", e.Name)
+			assert.Zero(t, e.Context)
+			switch e.Type {
+			case axiom.EventTypeResourceSetupWait:
+				waits.Add(1)
+			case axiom.EventTypeResourceSetupRetry:
+				retries.Add(1)
+			}
+		}
+		runner := axiom.NewRunner(
+			axiom.WithRunnerResources(db),
+			axiom.WithRunnerRuntime(axiom.WithRuntimeEventSink(sink)),
+		)
 
 		for _, want := range []struct {
 			err   error
@@ -146,11 +164,13 @@ func TestResourceSetup_ConcurrentCallersShareEachAttempt(t *testing.T) {
 			}
 			// Let every caller join this setup before the constructor returns.
 			synctest.Wait()
+			assert.Equal(t, int32(19), waits.Swap(0))
 			close(release)
 			synctest.Wait()
 		}
 
 		assert.Equal(t, int32(2), calls.Load())
+		assert.Equal(t, int32(1), retries.Load())
 	})
 }
 
@@ -201,6 +221,7 @@ func TestResourceSetup_RetryWaitsForFailureEvent(t *testing.T) {
 		requireEventTypes(t, events,
 			axiom.EventTypeResourceSetupStart,
 			axiom.EventTypeResourceSetupFailed,
+			axiom.EventTypeResourceSetupRetry,
 			axiom.EventTypeResourceSetupStart,
 			axiom.EventTypeResourceSetupFinish,
 		)
@@ -252,7 +273,15 @@ func TestResourceSetup_AbortedConstructor(t *testing.T) {
 					build,
 					axiom.WithResourceSetup(axiom.WithSetupFailure(tc.mode)),
 				)
-				runner := axiom.NewRunner(axiom.WithRunnerResources(db))
+				var retries int
+				runner := axiom.NewRunner(
+					axiom.WithRunnerResources(db),
+					axiom.WithRunnerRuntime(axiom.WithRuntimeEventSink(func(e axiom.Event) {
+						if e.Type == axiom.EventTypeResourceSetupRetry {
+							retries++
+						}
+					})),
+				)
 
 				go func() {
 					defer func() { assert.Equal(t, tc.panicValue, recover()) }()
@@ -280,9 +309,11 @@ func TestResourceSetup_AbortedConstructor(t *testing.T) {
 					require.NoError(t, err)
 					assert.Equal(t, 42, value)
 					assert.Equal(t, 2, calls)
+					assert.Equal(t, 1, retries)
 				} else {
 					assert.EqualError(t, err, aborted)
 					assert.Equal(t, 1, calls)
+					assert.Zero(t, retries)
 				}
 			})
 		})

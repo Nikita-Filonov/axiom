@@ -85,7 +85,7 @@ func (c *Config) spec(action TestAction) execution.Spec {
 	}
 }
 
-// observe translates non-terminal engine facts into Axiom events.
+// observe translates execution and scheduling facts into Axiom events.
 func (c *Config) observe(event execution.Event) {
 	switch event.Type {
 	case execution.AttemptStarted:
@@ -102,6 +102,9 @@ func (c *Config) observe(event execution.Event) {
 		if event.Decision.Kind == execution.DecisionRun {
 			c.Event(NewEvent(EventTypeCaseFinish))
 		}
+
+	case execution.AttemptRetryScheduled:
+		c.Event(NewEvent(EventTypeCaseRetry))
 	}
 }
 
