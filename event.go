@@ -2,6 +2,7 @@ package axiom
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -142,6 +143,16 @@ func WithEventName(name string) EventOption {
 // WithEventMessage formats message as text for Event.Message.
 func WithEventMessage(message any) EventOption {
 	return func(e *Event) { e.Message = fmt.Sprint(message) }
+}
+
+// WithEventAttributes copies the option list and merges the group into an event.
+// The last value for each key wins, both within a group and across groups.
+// An empty group has no effect. A nil option panics when the group is applied.
+func WithEventAttributes(options ...EventAttributeOption) EventOption {
+	snapshot := slices.Clone(options)
+	return func(e *Event) {
+		e.Attributes = e.Attributes.with(snapshot...)
+	}
 }
 
 // newLogEvent records a structured log as a raw event.

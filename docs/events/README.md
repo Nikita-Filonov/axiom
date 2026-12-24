@@ -315,8 +315,9 @@ Use `TryGet` for optional attributes and `Get` for required ones.
   including within one group. An empty group leaves existing values intact.
 - **Presence** — `TryGet` returns `true` for a stored zero value or `nil`. Reading or writing with a zero-value key panics.
 - **Scope** — attributes belong to one event. [Operation values](../runtime#operation-values) stay with their wrappers.
-- **Ownership** — adding a group to a copy of an event leaves the original attributes intact.
-  Maps, slices and pointers stored as values still share their underlying data.
+- **Ownership** — `WithEventAttributes` copies the option list when called. Adding a group to a copy of
+  an event leaves the original attributes intact. Maps, slices and pointers stored as values still share
+  their underlying data.
 - **Comparison** — compare individual fields such as `Type` and `Context`. An `Event` contains a map,
   so it cannot be compared with `==` or used as a map key.
 - **JSON** — `json.Marshal(event)` omits `Attributes`. To export a value, read it in the sink and add it to your report.

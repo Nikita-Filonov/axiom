@@ -20,26 +20,20 @@ type eventAttributesBuilder struct {
 // Create options with [EventAttributeKey.Value] or [WithEventAttributeValue].
 type EventAttributeOption func(*eventAttributesBuilder)
 
-// WithEventAttributes merges a group of attributes into an event. The last
-// value for each key wins, both within a group and across groups. An empty
-// group has no effect. A nil option panics.
-func WithEventAttributes(options ...EventAttributeOption) EventOption {
-	return func(e *Event) {
-		if len(options) == 0 {
-			return
-		}
-
-		b := eventAttributesBuilder{
-			values: make(map[any]any, len(e.Attributes.values)+len(options)),
-		}
-		maps.Copy(b.values, e.Attributes.values)
-
-		for _, option := range options {
-			option(&b)
-		}
-
-		e.Attributes = EventAttributes(b)
+func (a EventAttributes) with(options ...EventAttributeOption) EventAttributes {
+	if len(options) == 0 {
+		return a
 	}
+
+	b := eventAttributesBuilder{values: make(map[any]any, len(a.values)+len(options))}
+	maps.Copy(b.values, a.values)
+
+	for _, option := range options {
+		option(&b)
+	}
+
+	a.values = b.values
+	return a
 }
 
 // WithEventAttributeValue stores value under key. It panics for an invalid key.

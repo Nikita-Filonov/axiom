@@ -15,9 +15,11 @@ func TestEventContext_ConfigEmitsSnapshot(t *testing.T) {
 	cfg := &axiom.Config{
 		Case:    &axiom.Case{ID: "C1", Name: "registration"},
 		Attempt: axiom.Attempt{RunID: "run", Number: 2},
-		Runtime: axiom.NewRuntime(axiom.WithRuntimeEventSink(func(e axiom.Event) {
-			events = append(events, e)
-		})),
+		Runtime: axiom.NewRuntime(
+			axiom.WithRuntimeEventSink(func(e axiom.Event) {
+				events = append(events, e)
+			}),
+		),
 	}
 
 	event := axiom.Event{
@@ -94,19 +96,90 @@ func TestEventContext_FollowsLifecycleScope(t *testing.T) {
 	}
 }
 
+func TestEventContext_UsesCaseNameSetByPlugin(t *testing.T) {
+	var events []axiom.Event
+	c := axiom.NewCase(
+		axiom.WithCaseID("C1"),
+		axiom.WithCaseName("registration"),
+		axiom.WithCasePlugins(func(cfg *axiom.Config) {
+			if cfg.Attempt.Number > 0 {
+				cfg.Case.Name = "[API] " + cfg.Case.Name
+			}
+		}),
+		axiom.WithCaseRuntime(
+			axiom.WithRuntimeEventSink(func(e axiom.Event) { events = append(events, e) }),
+		),
+	)
+
+	var runID string
+	axiom.NewRunner().RunCase(t, c, func(cfg *axiom.Config) {
+		runID = cfg.Attempt.RunID
+		cfg.Log(axiom.NewInfoLog("creating user"))
+		cfg.Assert(axiom.NewTrueAssert(true, "user created"))
+		cfg.Artefact(axiom.NewTextArtefact("response", "201 Created"))
+	})
+
+	requireEventTypes(t, events,
+		axiom.EventTypeCaseStart,
+		axiom.EventTypeLog,
+		axiom.EventTypeAssert,
+		axiom.EventTypeArtefact,
+		axiom.EventTypeCaseFinish,
+	)
+	require.NotEmpty(t, runID)
+	want := axiom.EventContext{
+		RunID:    runID,
+		CaseID:   c.ID,
+		Attempt:  1,
+		CaseName: "[API] registration",
+	}
+	for _, event := range events {
+		assert.Equal(t, want, event.Context, "%s", event.Type)
+	}
+}
+
+func TestEventContext_ExcludedCase(t *testing.T) {
+	var events []axiom.Event
+	var attempt axiom.Attempt
+	c := axiom.NewCase(
+		axiom.WithCaseID("C1"),
+		axiom.WithCaseName("registration"),
+		axiom.WithCasePlugins(func(cfg *axiom.Config) { cfg.Attempt.Exclude("filtered") }),
+		axiom.WithCaseRuntime(
+			axiom.WithRuntimeEventSink(func(e axiom.Event) { events = append(events, e) }),
+			axiom.WithRuntimeAttemptSink(func(a axiom.Attempt) { attempt = a }),
+		),
+	)
+
+	axiom.NewRunner().RunCase(t, c, func(*axiom.Config) {
+		t.Error("excluded action ran")
+	})
+
+	requireEventTypes(t, events, axiom.EventTypeCaseExcluded)
+	require.NotEmpty(t, attempt.RunID)
+	assert.Equal(t, axiom.EventContext{
+		RunID:    attempt.RunID,
+		CaseID:   c.ID,
+		Attempt:  1,
+		CaseName: c.Name,
+	}, events[0].Context)
+}
+
 func TestEventContext_DistinguishesParallelRunsOfSameCase(t *testing.T) {
 	var mu sync.Mutex
 	var steps []axiom.EventContext
 
 	runner := axiom.NewRunner(
 		axiom.WithRunnerParallel(axiom.WithParallelEnabled()),
-		axiom.WithRunnerRuntime(axiom.WithRuntimeEventSink(func(e axiom.Event) {
-			if e.Type == axiom.EventTypeStepStart {
-				mu.Lock()
-				steps = append(steps, e.Context)
-				mu.Unlock()
-			}
-		})),
+		axiom.WithRunnerRuntime(
+			axiom.WithRuntimeEventSink(func(e axiom.Event) {
+				if e.Type == axiom.EventTypeStepStart {
+					mu.Lock()
+					steps = append(steps, e.Context)
+					mu.Unlock()
+				}
+			}),
+		),
 	)
 	c := axiom.NewCase(axiom.WithCaseName("registration"))
 

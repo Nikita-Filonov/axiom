@@ -28,6 +28,19 @@ func TestEventAttributes_MergeGroups(t *testing.T) {
 	assert.Equal(t, 42, size.Get(event.Attributes))
 }
 
+func TestEventAttributes_GroupCopiesOptions(t *testing.T) {
+	code := axiom.NewEventAttributeKey[int]("http.status_code")
+	options := []axiom.EventAttributeOption{code.Value(201)}
+	defaults := axiom.WithEventAttributes(options...)
+
+	first := axiom.NewEvent("http.response", defaults)
+	options[0] = code.Value(503)
+	second := axiom.NewEvent("http.response", defaults)
+
+	assert.Equal(t, 201, code.Get(first.Attributes))
+	assert.Equal(t, 201, code.Get(second.Attributes))
+}
+
 func TestEventAttributes_EmptyGroup(t *testing.T) {
 	empty := axiom.WithEventAttributes()
 	assert.Zero(t, axiom.NewEvent("example", empty).Attributes)
