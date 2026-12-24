@@ -20,9 +20,9 @@ func (r *Runner) plan(t *testing.T, testCase Case, action TestAction) execution.
 
 	return execution.Plan{
 		Name:        planning.Case.Name,
+		Parallel:    planning.Parallel.Enabled,
 		MaxAttempts: planning.Retry.Times,
 		RetryDelay:  planning.Retry.Delay,
-		Parallel:    planning.Parallel.Enabled,
 
 		Prepare: func(ctx execution.PrepareContext) execution.Spec {
 			cfg := r.prepare(t, template, Attempt{
@@ -49,7 +49,6 @@ func (r *Runner) prepare(t *testing.T, template Case, attempt Attempt) *Config {
 // spec maps one prepared Config to the engine callback contract. The engine
 // never sees a Config, Runner, Case, fixture registry, or plugin.
 func (c *Config) spec(action TestAction) execution.Spec {
-	current := c
 	attempt := c.Attempt
 
 	name := ""
@@ -63,12 +62,21 @@ func (c *Config) spec(action TestAction) execution.Spec {
 			Kind:   execution.DecisionKind(attempt.Decision.Kind),
 			Reason: attempt.Decision.Reason,
 		},
-		Parallel: c.Parallel.Enabled,
 
 		Bind: func(t *testing.T) { c.SubT = t },
 
+		Lifecycle: c.lifecycle(action),
+		Observer:  c.observer(attempt),
+	}
+}
+
+func (c *Config) lifecycle(action TestAction) execution.Lifecycle {
+	current := c
+
+	return execution.Lifecycle{
 		Around: func(next func()) {
 			c.tb = c.Runtime.tb(c.T())
+
 			c.Runtime.test(c, func(cfg *Config) {
 				current = cfg
 				next()
@@ -79,9 +87,13 @@ func (c *Config) spec(action TestAction) execution.Spec {
 		Body:    func() { action(current) },
 		After:   func() { current.Hooks.applyAfterTest(current) },
 		Release: func() { current.Fixtures.teardown(current) },
+	}
+}
 
-		Observe:  func(event execution.Event) { c.observe(event) },
-		Complete: func(result execution.Result) { c.complete(attempt, result) },
+func (c *Config) observer(attempt Attempt) execution.Observer {
+	return execution.Observer{
+		OnEvent:    c.observe,
+		OnComplete: func(result execution.Result) { c.complete(attempt, result) },
 	}
 }
 

@@ -260,7 +260,7 @@ func TestExecutionAdapterReportsOnlyFinalAttempts(t *testing.T) {
 		execution.AttemptStarted, execution.AttemptExecutionFinished,
 		execution.AttemptPanicRecovered,
 	} {
-		spec.Observe(execution.Event{Type: kind, Message: "recovered panic"})
+		spec.Observer.OnEvent(execution.Event{Type: kind, Message: "recovered panic"})
 	}
 	assert.Empty(t, received, "lifecycle facts are not terminal attempts")
 
@@ -275,7 +275,7 @@ func TestExecutionAdapterReportsOnlyFinalAttempts(t *testing.T) {
 			CleanupAt: ended,
 		},
 	}
-	spec.Complete(input)
+	spec.Observer.OnComplete(input)
 	require.Len(t, received, 1)
 	got := received[0]
 	assert.Equal(t, submitted.RunID, got.RunID)
@@ -312,10 +312,37 @@ func TestExecutionAdapterPreservesSelectionDecision(t *testing.T) {
 				})),
 			}
 			spec := cfg.Spec(func(*axiom.Config) {})
-			spec.Complete(execution.Result{Kind: tc.result})
+			spec.Observer.OnComplete(execution.Result{Kind: tc.result})
 			require.Len(t, received, 1)
 			assert.Equal(t, tc.decision, received[0].Decision.Kind)
 			assert.Nil(t, received[0].Outcome)
+		})
+	}
+}
+
+func TestExecution_ParallelUsesPlanningConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		parallel bool
+	}{
+		{name: "enabled only during planning", parallel: true},
+		{name: "enabled only on the attempt", parallel: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := axiom.NewRunner(axiom.WithRunnerPlugins(func(cfg *axiom.Config) {
+				if cfg.Attempt.Number == 0 {
+					cfg.Parallel.Enabled = tc.parallel
+				} else {
+					cfg.Parallel.Enabled = !tc.parallel
+				}
+			}))
+
+			var ran bool
+			t.Run("scope", func(parent *testing.T) {
+				runner.RunCase(parent, axiom.NewCase(), func(*axiom.Config) { ran = true })
+				assert.Equal(parent, !tc.parallel, ran, "only a planned parallel case suspends")
+			})
+			assert.True(t, ran)
 		})
 	}
 }
@@ -327,6 +354,7 @@ func TestExecution_RetryKeepsInvocationIDAcrossAttempts(t *testing.T) {
 	}{
 		{name: "sequential", parallel: "0"},
 		{name: "parallel", parallel: "1"},
+		{name: "parallel enabled only on attempts", parallel: "attempt"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			output, err := runCaseExecutionHelper(
@@ -373,8 +401,15 @@ func TestExecution_RetryIdentityHelperProcess(t *testing.T) {
 			})
 		}),
 	}
-	if os.Getenv("AXIOM_EXECUTION_PARALLEL") == "1" {
+	switch os.Getenv("AXIOM_EXECUTION_PARALLEL") {
+	case "1":
 		runnerOptions = append(runnerOptions, axiom.WithRunnerParallel(axiom.WithParallelEnabled()))
+	case "attempt":
+		runnerOptions = append(runnerOptions, axiom.WithRunnerPlugins(func(cfg *axiom.Config) {
+			if cfg.Attempt.Number > 0 {
+				cfg.Parallel = axiom.NewParallel(axiom.WithParallelEnabled())
+			}
+		}))
 	}
 
 	t.Cleanup(func() {

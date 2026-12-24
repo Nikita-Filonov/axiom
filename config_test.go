@@ -55,7 +55,7 @@ func TestConfig_TB_RejectsNilDecoratorResult(t *testing.T) {
 	}
 	spec := cfg.Spec(func(*axiom.Config) {})
 	assert.PanicsWithValue(t, "axiom: TB wrapper returned nil", func() {
-		spec.Around(func() { t.Fatal("nil decorator must not reach the body") })
+		spec.Lifecycle.Around(func() { t.Fatal("nil decorator must not reach the body") })
 	})
 }
 
