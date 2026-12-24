@@ -161,7 +161,7 @@ func TestLeakProbe(t *testing.T) {
 	if mode == "" {
 		return
 	}
-	options := []Option{WithGracePeriod(20 * time.Millisecond)}
+	options := []ConfigOption{WithGracePeriod(20 * time.Millisecond)}
 	if mode == "resource" {
 		options = append(options, WithoutGoroutines())
 	}

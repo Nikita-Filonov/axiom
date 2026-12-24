@@ -31,10 +31,8 @@
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testleaks@v0.7.0
+go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testleaks@v0.8.0
 ```
-
-For local development, include both modules in your Go workspace.
 
 ---
 
@@ -42,7 +40,7 @@ For local development, include both modules in your Go workspace.
 
 The case starts a worker, reads a response and registers a cleanup for each.
 Save the example as `leaks_test.go` and run `go test -count=1 leaks_test.go`.
-The [runnable test](example_test.go) also tracks a subscription.
+The [runnable example](example_test.go) also tracks a subscription.
 
 ```go
 package example_test
@@ -121,7 +119,8 @@ Remove the body cleanup to see `1 tracked resource(s) not released` and the regi
 
 ## Configuration
 
-Pass these options to `testleaks.Plugin(...)`. Installing the plugin twice on one config registers one checker.
+Pass these options to `testleaks.Plugin(...)`. The first installation on a config sets up the checker.
+Later installations leave its settings unchanged.
 
 ### Configuration and limits
 

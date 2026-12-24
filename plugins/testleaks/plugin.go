@@ -6,8 +6,8 @@ import "github.com/Nikita-Filonov/axiom"
 // testing.T cleanups. The planning Config does not run a test and is ignored.
 // Applying Plugin twice to the same Config installs one checker. A nil Config
 // panics.
-func Plugin(options ...Option) axiom.Plugin {
-	c := newConfig(options...)
+func Plugin(options ...ConfigOption) axiom.Plugin {
+	settings := newConfig(options...)
 
 	return func(cfg *axiom.Config) {
 		if cfg == nil {
@@ -16,10 +16,12 @@ func Plugin(options ...Option) axiom.Plugin {
 		if cfg.Attempt.RunID != "" && cfg.Attempt.Number == 0 {
 			return
 		}
+
 		state, installed := installAttempt(cfg)
 		if !installed {
 			return
 		}
-		cfg.Runtime.EmitTestWrap(wrapAttempt(state, c))
+
+		cfg.Runtime.EmitTestWrap(wrapAttempt(state, settings))
 	}
 }

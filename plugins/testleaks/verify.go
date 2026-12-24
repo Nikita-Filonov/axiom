@@ -9,16 +9,16 @@ type leakReporter interface {
 
 type goroutineFinder func(string, []string) ([]goroutine, error)
 
-func verify(t leakReporter, state *attemptState, id string, c Config, find goroutineFinder) {
+func verify(t leakReporter, state *attemptState, id string, settings Config, find goroutineFinder) {
 	t.Helper()
-	deadline := time.Now().Add(c.GracePeriod)
+	deadline := time.Now().Add(settings.GracePeriod)
 	var goroutines []goroutine
 	var resources []trackedResource
 	for {
 		resources = state.snapshot()
-		if c.Goroutines {
+		if settings.Goroutines {
 			var err error
-			goroutines, err = find(id, c.IgnoreFunctions)
+			goroutines, err = find(id, settings.IgnoreFunctions)
 			if err != nil {
 				t.Errorf("testleaks: goroutine profile: %v", err)
 				return

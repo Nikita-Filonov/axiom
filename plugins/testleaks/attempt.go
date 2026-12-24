@@ -11,27 +11,30 @@ import (
 
 const labelKey = "github.com/Nikita-Filonov/axiom/plugins/testleaks.attempt"
 
-func wrapAttempt(state *attemptState, c Config) axiom.WrapTestAction {
+func wrapAttempt(state *attemptState, settings Config) axiom.WrapTestAction {
 	return func(next axiom.TestAction) axiom.TestAction {
-		return func(current *axiom.Config) {
-			if current.Attempt.Decision.Kind != axiom.DecisionRun {
-				next(current)
-				return
-			}
-			t := current.T()
-			if t == nil {
-				next(current)
+		return func(cfg *axiom.Config) {
+			if cfg.Attempt.Decision.Kind != axiom.DecisionRun {
+				next(cfg)
 				return
 			}
 
-			id := attemptID(current)
-			t.Cleanup(func() { verify(t, state, id, c, findGoroutines) })
-			parent := current.Context.Raw
+			t := cfg.T()
+			if t == nil {
+				next(cfg)
+				return
+			}
+
+			id := attemptID(cfg)
+			t.Cleanup(func() { verify(t, state, id, settings, findGoroutines) })
+
+			parent := cfg.Context.Raw
 			if parent == nil {
 				parent = context.Background()
 			}
+
 			pprof.Do(parent, pprof.Labels(labelKey, id), func(context.Context) {
-				next(current)
+				next(cfg)
 			})
 		}
 	}

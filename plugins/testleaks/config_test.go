@@ -8,8 +8,14 @@ import (
 )
 
 func TestWithIgnoreFunction(t *testing.T) {
-	c := newConfig(WithIgnoreFunction("worker"), WithGracePeriod(0), WithoutGoroutines())
-	assert.Equal(t, []string{"worker"}, c.IgnoreFunctions)
+	c := newConfig(
+		WithIgnoreFunction("worker"),
+		WithIgnoreFunction("listener"),
+		WithGracePeriod(0),
+		WithoutGoroutines(),
+	)
+
+	assert.Equal(t, []string{"worker", "listener"}, c.IgnoreFunctions)
 	assert.Zero(t, c.GracePeriod)
 	assert.False(t, c.Goroutines)
 	assert.Panics(t, func() { WithIgnoreFunction("") })
