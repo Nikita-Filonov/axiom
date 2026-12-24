@@ -11,6 +11,7 @@ logs, assertions and artefacts from one sink.
 - [Example](#example)
 - [Configuration](#configuration)
 - [Lifecycle](#lifecycle)
+- [Classifying events](#classifying-events)
 - [Emitting events](#emitting-events)
 - [Typed attributes](#typed-attributes)
 
@@ -51,8 +52,7 @@ func TestEventsExample(t *testing.T) {
 	runner := axiom.NewRunner(
 		axiom.WithRunnerRuntime(
 			axiom.WithRuntimeEventSink(func(e axiom.Event) {
-				switch e.Type {
-				case axiom.EventTypeStepStart, axiom.EventTypeStepFinish:
+				if e.Type.IsStep() {
 					fmt.Printf("%s #%d %s %s\n", e.Context.CaseName, e.Context.Attempt, e.Type, e.Name)
 				}
 			}),
@@ -98,7 +98,7 @@ type Event struct {
 	// Name is optional scoped context: step name, fixture name, resource name, etc.
 	Name string
 
-	// Type is the raw fact. Consumers should switch on this value.
+	// Type identifies the fact. Use Type.Group() to group related events.
 	Type EventType
 
 	// Message is optional payload for failures, panics, logs, asserts, and artefacts.
@@ -173,20 +173,45 @@ setup/teardown blocks. They are not bound to a phase, so they stay flat without 
 - `assert`
 - `artefact`
 
-In a sink receiving `e`, use `strings.HasPrefix` to match a family of events.
+---
+
+## Classifying events
+
+Each built-in event type belongs to one `EventGroup`. Pass `reportFailure` to `WithRuntimeEventSink`
+to print only fixture and resource failures.
 
 ```go
-switch {
-case e.Type == axiom.EventTypeLog,
-	e.Type == axiom.EventTypeAssert,
-	e.Type == axiom.EventTypeArtefact:
-	// fact event — happened somewhere inside the test, phase is implicit from
-	// the surrounding lifecycle stream
+func reportFailure(e axiom.Event) {
+	if !e.Type.IsFailure() {
+		return
+	}
 
-case strings.HasPrefix(string(e.Type), "case."):
-	// case lifecycle (start/finish/panic)
+	switch e.Type.Group() {
+	case axiom.EventGroupFixture, axiom.EventGroupResource:
+		fmt.Println(e.Type, e.Name, e.Message)
+	}
 }
 ```
+
+| Group                | Predicate        | Subject                              |
+|----------------------|------------------|--------------------------------------|
+| `EventGroupRunner`   | `IsRunner()`     | BeforeAll and AfterAll               |
+| `EventGroupCase`     | `IsCase()`       | Case execution, skip or exclusion    |
+| `EventGroupStep`     | `IsStep()`       | A named step                         |
+| `EventGroupSetup`    | `IsSetup()`      | A call to `cfg.Setup`                |
+| `EventGroupTeardown` | `IsTeardown()`   | A call to `cfg.Teardown`             |
+| `EventGroupFixture`  | `IsFixture()`    | Fixture setup and cleanup            |
+| `EventGroupResource` | `IsResource()`   | Resource setup and cleanup           |
+| `EventGroupLog`      | `IsLog()`        | A log entry                          |
+| `EventGroupAssert`   | `IsAssert()`     | An assertion                         |
+| `EventGroupArtefact` | `IsArtefact()`   | An artefact                          |
+
+- **Lifecycle** — `IsLifecycle()` includes skips and exclusions. It returns `false` for logs, assertions and artefacts.
+- **Boundaries** — `IsStart()` and `IsFinish()` match explicit start and finish events. A finish can follow a panic.
+- **Failures** — `IsFailure()` includes every `IsPanic()` event plus `fixture.setup.failed` and `resource.setup.failed`.
+  Use `AttemptOutcome` for the final test status.
+- **Custom types** — only exact built-in names match. For `step.custom.panic` or the empty type,
+  `Group()` returns `""` and all predicates return `false`.
 
 ---
 

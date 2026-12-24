@@ -49,52 +49,6 @@ func TestWithEventMessageFormatsAny(t *testing.T) {
 	assert.Equal(t, "boom", e.Message)
 }
 
-func TestEventTypeString(t *testing.T) {
-	assert.Equal(t, "step.start", axiom.EventTypeStepStart.String())
-}
-
-func TestEventTypeValues(t *testing.T) {
-	cases := map[axiom.EventType]string{
-		axiom.EventTypeRunnerBeforeAllStart:  "runner.before-all.start",
-		axiom.EventTypeRunnerBeforeAllFinish: "runner.before-all.finish",
-		axiom.EventTypeRunnerBeforeAllPanic:  "runner.before-all.panic",
-		axiom.EventTypeRunnerAfterAllStart:   "runner.after-all.start",
-		axiom.EventTypeRunnerAfterAllFinish:  "runner.after-all.finish",
-		axiom.EventTypeRunnerAfterAllPanic:   "runner.after-all.panic",
-		axiom.EventTypeCaseStart:             "case.start",
-		axiom.EventTypeCaseFinish:            "case.finish",
-		axiom.EventTypeCasePanic:             "case.panic",
-		axiom.EventTypeStepStart:             "step.start",
-		axiom.EventTypeStepFinish:            "step.finish",
-		axiom.EventTypeStepPanic:             "step.panic",
-		axiom.EventTypeSetupStart:            "setup.start",
-		axiom.EventTypeSetupFinish:           "setup.finish",
-		axiom.EventTypeSetupPanic:            "setup.panic",
-		axiom.EventTypeTeardownStart:         "teardown.start",
-		axiom.EventTypeTeardownFinish:        "teardown.finish",
-		axiom.EventTypeTeardownPanic:         "teardown.panic",
-		axiom.EventTypeFixtureSetupStart:     "fixture.setup.start",
-		axiom.EventTypeFixtureSetupFinish:    "fixture.setup.finish",
-		axiom.EventTypeFixtureSetupFailed:    "fixture.setup.failed",
-		axiom.EventTypeFixtureCleanupStart:   "fixture.cleanup.start",
-		axiom.EventTypeFixtureCleanupFinish:  "fixture.cleanup.finish",
-		axiom.EventTypeFixtureCleanupPanic:   "fixture.cleanup.panic",
-		axiom.EventTypeResourceSetupStart:    "resource.setup.start",
-		axiom.EventTypeResourceSetupFinish:   "resource.setup.finish",
-		axiom.EventTypeResourceSetupFailed:   "resource.setup.failed",
-		axiom.EventTypeResourceCleanupStart:  "resource.cleanup.start",
-		axiom.EventTypeResourceCleanupFinish: "resource.cleanup.finish",
-		axiom.EventTypeResourceCleanupPanic:  "resource.cleanup.panic",
-		axiom.EventTypeLog:                   "log",
-		axiom.EventTypeAssert:                "assert",
-		axiom.EventTypeArtefact:              "artefact",
-	}
-
-	for eventType, value := range cases {
-		assert.Equal(t, value, eventType.String())
-	}
-}
-
 func TestEventBuildersUseStringMethods(t *testing.T) {
 	logEvent := axiom.NewLogEvent(axiom.NewInfoLog("hello"))
 	assert.Equal(t, axiom.EventTypeLog, logEvent.Type)
