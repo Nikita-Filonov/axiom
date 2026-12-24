@@ -3,7 +3,53 @@
 User-facing changes to Axiom since 2026-03-26, reconstructed from the repository's commits and release tags. Core
 versions and plugin versions are independent. The first core release in this period was `v0.15.0` on 2026-04-16.
 
+## Unreleased
+
+### Plugins
+
+- **Breaking** — `testallure.Plugin` now accepts `testallure.ConfigOption`. For native Allure options,
+  replace `testallure.Plugin(opts...)` with `testallure.Plugin(testallure.WithAllureOptions(opts...))`.
+  Calls to `testallure.Plugin()` keep the same defaults.
+- Added [Allure reporting options](plugins/testallure/docs/CONFIGURATION.md#plugin-options) to hide setup
+  or teardown steps, omit Axiom artefacts and turn off automatic case and metadata mapping.
+- `testallure` now keeps its attempt state in `Local`, leaving `Context.Data` for user data.
+- Fixed a race in `testexplain` when parallel cases created resources during a snapshot.
+  `RuntimeExplanation` now includes `TBWraps` and `AttemptSinks` in Go and JSON.
+- **Breaking** — `testjunit`, `testleaks`, `testlogger` and `testotel` renamed `Option` to `ConfigOption`.
+  Update explicit types such as `[]testjunit.Option` to `[]testjunit.ConfigOption`. Calls using `With...` stay the same.
+- **Breaking** — removed `NewConfig` from `testquarantine`, `testtags` and `testtimeout`. Pass options
+  directly to `Plugin`. Custom options can still use `Config` and `ConfigOption`.
+- **Breaking** — replace `testtracing.Plugin(trace)` with `testtracing.Plugin(testtracing.WithTrace(trace))`.
+  Only `WithTrace` retains the full history for later queries.
+- **Breaking** — removed `Trace.AppendToRecord`. Use `cfg.Event(event)` during an attempt to notify all event
+  sinks. For trace-only annotations after the run, edit a copy returned by `Trace.Snapshot()`.
+- `testtracing.TraceRecord` now includes `Attempt`. Use named fields in struct literals.
+- Added execution trees and manual export with `Trace.Trees`, `Trace.WriteText` and `Trace.WriteJSON`.
+  Use `WithPrettyPrint` and `WithOutputDir` for automatic output per attempt, `WithFailureOnly` to limit
+  it to failures and `WithErrorHandler` to handle output errors.
+
 ## Core versions
+
+### v1.26.0 — 2026-12-24
+
+- `Config.Event` now fills [`EventContext`](docs/events/README.md#event-context) on each event sent to sinks.
+  `Event.Context` identifies the case by name and optional ID. Retries share a `RunID` and have distinct
+  `Attempt` numbers. JSON omits empty contexts, including those of runner and resource events.
+- Added [typed event attributes](docs/events/README.md#typed-attributes) with `EventAttributeKey[T]` and
+  `WithEventAttributes`. Go sinks can read values from `Event.Attributes` with `Get` or `TryGet`. JSON omits attributes.
+- Added [event classification](docs/events/README.md#classifying-events) with `EventType.Group()` and predicates
+  such as `IsStep()`, `IsLifecycle()`, `IsPanic()` and `IsFailure()`. Use `AttemptOutcome` for the final test status.
+- Added [cache and setup events](docs/events/README.md#cache-lookups-and-retries). `fixture.cache.hit` and
+  `resource.cache.hit` report reuse. `resource.setup.wait` marks a caller waiting for setup to finish.
+  `resource.setup.retry` marks the start of a new setup after a failed or interrupted attempt.
+- When the scheduler decides to retry, it emits `case.retry` for the failed attempt after native cleanup.
+  The engine delivers the outcome to [attempt sinks](docs/execution/README.md#delivery-rules) last,
+  before waiting for the retry delay.
+- Fixed a missed retry when a plugin enabled [parallel execution](docs/parallel/README.md#lifecycle) only on
+  an individual attempt. Axiom now resolves `Parallel` once during planning, alongside the retry limit and delay.
+- **Breaking change for `Event`** — use named fields such as `axiom.Event{Type: axiom.EventTypeLog, Message: "ready"}`
+  in place of positional literals. Events can no longer be compared with `==` or used as map keys.
+  Compare individual fields instead. To count events by type, use `map[axiom.EventType]int`.
 
 ### v1.25.0 — 2026-12-23
 
