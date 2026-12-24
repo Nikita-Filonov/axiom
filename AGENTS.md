@@ -76,6 +76,9 @@ Use only the components the plugin needs.
 Write in English. Start from the closest guide and keep its structure. Preserve existing anchors,
 terminology, examples and caveats. Keep edits local unless a wider restructuring is requested.
 
+- Explain what a feature does, how to use it, when it runs and what users can rely on.
+  Include technical details only when they affect usage, guarantees or limitations.
+  A refactor that preserves behavior should leave the guide accurate.
 - Start with `# 📘 Name` and a short description. On multi-section pages, add `## 📑 Table of Contents`
   with links to the main sections in order. Separate sections with `---` and use code spans for API names.
 - **Overview** — use short bullets for **Default**, **Runner**, **Case** and **Config**. Adapt the labels
