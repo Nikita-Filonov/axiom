@@ -25,11 +25,12 @@ func TestPlugin_LastLoggerWinsAndOptionsRunOnce(t *testing.T) {
 	firstLogger := slog.New(slog.NewTextHandler(&first, nil))
 	secondLogger := slog.New(slog.NewTextHandler(&second, nil))
 	var calls int
-	plugin := testlogger.Plugin(
+	options := []testlogger.ConfigOption{
 		testlogger.WithLogger(firstLogger),
 		testlogger.WithLogger(secondLogger),
 		func(*testlogger.Config) { calls++ },
-	)
+	}
+	plugin := testlogger.Plugin(options...)
 	assert.Equal(t, 1, calls)
 	for range 2 {
 		cfg := &axiom.Config{}

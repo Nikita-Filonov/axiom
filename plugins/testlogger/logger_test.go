@@ -16,6 +16,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestPlugin_EachInstallationForwardsTheLog(t *testing.T) {
+	var output bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&output, nil))
+	plugin := testlogger.Plugin(testlogger.WithLogger(logger))
+	runner := axiom.NewRunner(axiom.WithRunnerPlugins(plugin))
+	c := axiom.NewCase(axiom.WithCasePlugins(plugin))
+
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
+		cfg.Log(axiom.NewInfoLog("hello"))
+	})
+
+	assert.Equal(t, 2, bytes.Count(output.Bytes(), []byte("msg=hello")))
+}
+
 func TestPlugin_CustomLoggerFormattingAttributesAndFiltering(t *testing.T) {
 	var output bytes.Buffer
 	var level slog.LevelVar
