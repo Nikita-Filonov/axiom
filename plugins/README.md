@@ -18,7 +18,7 @@ installation instructions and runnable examples.
 - **🟣 [testallure](./testallure)** — write Allure results with steps, metadata and attachments.
 - **📝 [testlogger](./testlogger)** — forward structured `cfg.Log` events to Go's `log/slog`.
 - **📊 [teststats](./teststats)** — count runs and attempts, including skips and cleanup failures, classify flaky runs and save JSON.
-- **🔎 [testtracing](./testtracing)** — collect raw runtime events in memory by config for inspection or export.
+- **🔎 [testtracing](./testtracing)** — inspect raw events, print execution trees and export each attempt as JSON.
 - **🔭 [testotel](./testotel)** — export attempt spans and lifecycle events through your OpenTelemetry tracer provider.
 - **🧭 [testexplain](./testexplain)** — inspect merged runner and case settings before the test action runs.
 - **🏷 [testtags](./testtags)** — select cases with include and exclude tags from code or the environment.
@@ -37,7 +37,7 @@ installation instructions and runnable examples.
 Install the core and the module you need. Each README shows a compatible version pair.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testtags@v0.39.0
+go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testtags@v0.40.0
 ```
 
 | Scope                   | Registration                     | Example                                                           |
