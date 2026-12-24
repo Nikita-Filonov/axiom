@@ -18,8 +18,8 @@ The plugin exports traces only.
 
 ## Execution model
 
-The plugin listens for `case.start` or `case.skip` and registers a native cleanup when it starts
-the span. Cleanups registered later by the hooks or body run first.
+The `axiom.test` span starts at `case.start`. Its duration includes the hooks, test body,
+fixture cleanup and native cleanups registered by the hooks and body.
 
 ```text
 case.start
@@ -28,11 +28,11 @@ case.start
 ├── AfterTest
 ├── fixture cleanup
 └── native cleanups registered by the hooks and body
-Read status and end axiom.test
+End axiom.test with the observed status
 ```
 
-A policy skip emits `case.skip` on a fresh, one-based attempt even with parallel retries configured.
-A filter exclusion starts no span.
+A policy skip produces one span with a `case.skip` event and attempt number `1`, even with
+parallel retries configured. A filter exclusion produces no span.
 
 ---
 
@@ -67,7 +67,7 @@ becomes the span event name. When a name is present, `axiom.event.name` identifi
 A failure event or `t.Failed()` sets `axiom.test.status` to `failed` and the OpenTelemetry status
 to `Error`. Failure takes precedence over a skip. Other attempts end as `skipped` or `passed`.
 
-The final cleanup reads the status once. Some cleanup panics and race-detector failures surface
-after the span ends. Go's test result remains authoritative.
+The span reflects the status at the time it ends. Go can report a cleanup panic or a data race
+later. Use the Go test result as the final verdict.
 
 Retries have separate results. Use [teststats](../../teststats) for run-level flaky classification and counts.

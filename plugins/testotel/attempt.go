@@ -142,11 +142,21 @@ func (a *attempt) finish(t *testing.T) {
 func lifecycleEvent(event axiom.EventType) bool {
 	switch event {
 	case axiom.EventTypeCasePanic,
-		axiom.EventTypeStepStart, axiom.EventTypeStepFinish, axiom.EventTypeStepPanic,
-		axiom.EventTypeSetupStart, axiom.EventTypeSetupFinish, axiom.EventTypeSetupPanic,
-		axiom.EventTypeTeardownStart, axiom.EventTypeTeardownFinish, axiom.EventTypeTeardownPanic,
-		axiom.EventTypeFixtureSetupStart, axiom.EventTypeFixtureSetupFinish, axiom.EventTypeFixtureSetupFailed,
-		axiom.EventTypeFixtureCleanupStart, axiom.EventTypeFixtureCleanupFinish, axiom.EventTypeFixtureCleanupPanic:
+		axiom.EventTypeStepStart,
+		axiom.EventTypeStepFinish,
+		axiom.EventTypeStepPanic,
+		axiom.EventTypeSetupStart,
+		axiom.EventTypeSetupFinish,
+		axiom.EventTypeSetupPanic,
+		axiom.EventTypeTeardownStart,
+		axiom.EventTypeTeardownFinish,
+		axiom.EventTypeTeardownPanic,
+		axiom.EventTypeFixtureSetupStart,
+		axiom.EventTypeFixtureSetupFinish,
+		axiom.EventTypeFixtureSetupFailed,
+		axiom.EventTypeFixtureCleanupStart,
+		axiom.EventTypeFixtureCleanupFinish,
+		axiom.EventTypeFixtureCleanupPanic:
 		return true
 	default:
 		return false
@@ -155,9 +165,12 @@ func lifecycleEvent(event axiom.EventType) bool {
 
 func failureEvent(event axiom.EventType) bool {
 	switch event {
-	case axiom.EventTypeCasePanic, axiom.EventTypeStepPanic,
-		axiom.EventTypeSetupPanic, axiom.EventTypeTeardownPanic,
-		axiom.EventTypeFixtureSetupFailed, axiom.EventTypeFixtureCleanupPanic:
+	case axiom.EventTypeCasePanic,
+		axiom.EventTypeStepPanic,
+		axiom.EventTypeSetupPanic,
+		axiom.EventTypeTeardownPanic,
+		axiom.EventTypeFixtureSetupFailed,
+		axiom.EventTypeFixtureCleanupPanic:
 		return true
 	default:
 		return false

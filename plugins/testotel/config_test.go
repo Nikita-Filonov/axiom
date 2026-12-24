@@ -8,6 +8,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestPlugin_RejectsNilOptions(t *testing.T) {
+	require.PanicsWithValue(t, "testotel: nil option", func() { testotel.Plugin(nil) })
+	require.PanicsWithValue(t, "testotel: nil tracer provider", func() {
+		testotel.Plugin(testotel.WithTracerProvider(nil))
+	})
+}
+
 func TestPlugin_LastProviderWinsWithinTheFirstInstallation(t *testing.T) {
 	first, ignored := recordedProvider(t)
 	second, selected := recordedProvider(t)
