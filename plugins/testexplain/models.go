@@ -108,6 +108,7 @@ type PluginsExplanation struct {
 
 // RuntimeExplanation counts and names wrappers and sinks.
 type RuntimeExplanation struct {
+	TBWraps       CallableExplanation `json:"tbWraps"`
 	TestWraps     CallableExplanation `json:"testWraps"`
 	StepWraps     CallableExplanation `json:"stepWraps"`
 	SetupWraps    CallableExplanation `json:"setupWraps"`
@@ -116,6 +117,7 @@ type RuntimeExplanation struct {
 	AssertSinks   CallableExplanation `json:"assertSinks"`
 	ArtefactSinks CallableExplanation `json:"artefactSinks"`
 	EventSinks    CallableExplanation `json:"eventSinks"`
+	AttemptSinks  CallableExplanation `json:"attemptSinks"`
 }
 
 // CallableExplanation counts callbacks and lists their names in registration order.

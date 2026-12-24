@@ -80,6 +80,7 @@ func copyPluginsExplanation(in PluginsExplanation) PluginsExplanation {
 
 func copyRuntimeExplanation(in RuntimeExplanation) RuntimeExplanation {
 	out := in
+	out.TBWraps = copyCallableExplanation(in.TBWraps)
 	out.TestWraps = copyCallableExplanation(in.TestWraps)
 	out.StepWraps = copyCallableExplanation(in.StepWraps)
 	out.SetupWraps = copyCallableExplanation(in.SetupWraps)
@@ -88,6 +89,7 @@ func copyRuntimeExplanation(in RuntimeExplanation) RuntimeExplanation {
 	out.AssertSinks = copyCallableExplanation(in.AssertSinks)
 	out.ArtefactSinks = copyCallableExplanation(in.ArtefactSinks)
 	out.EventSinks = copyCallableExplanation(in.EventSinks)
+	out.AttemptSinks = copyCallableExplanation(in.AttemptSinks)
 	return out
 }
 

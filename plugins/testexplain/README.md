@@ -136,15 +136,18 @@ Each `Join` captures copies of its inputs. Changing a source runner later leaves
 
 ## Lifecycle
 
-The test wrapper records `ExplainConfig(cfg)` before calling the next action. Planning and filter
-exclusion bypass the wrapper. A selected skip and each retry reach it. Register the collector once
-per case to avoid duplicate snapshots.
+The plugin captures the merged configuration at the start of each selected attempt, before
+`BeforeTest` and the test body. Retries and policy skips each get their own snapshot.
+Planning and filter exclusions produce none. Register the collector once per case to avoid duplicates.
 
 ### What the plugin does
 
 - Compare metadata, skip, retry and parallel settings at each level.
-- Inspect the counts and names of plugins, hooks, runtime wrappers and sinks in registration order.
-- Look up fixtures and resources by their sorted names.
+- Inspect the counts and names of plugins, hooks, wrappers and sinks in registration order.
+  `Runtime.TBWraps` lists decorators for `cfg.TB()`. `Runtime.AttemptSinks` lists callbacks
+  that receive completed attempts.
+- Look up fixtures and resources by their sorted names. Snapshots omit cached values and cleanups.
 - Check available contexts, data keys and the case parameter type. The snapshot omits data and parameter values.
 
-Parallel cases can share an `Explainer`. You can modify a snapshot without changing the stored explanations.
+Register fixtures and resources before starting parallel cases. Cases can share an `Explainer`
+while they create resources. Editing a snapshot leaves the stored explanations unchanged.

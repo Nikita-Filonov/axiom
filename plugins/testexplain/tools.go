@@ -51,6 +51,7 @@ func explainHooks(h axiom.Hooks) HooksExplanation {
 
 func explainRuntime(r axiom.Runtime) RuntimeExplanation {
 	return RuntimeExplanation{
+		TBWraps:       explainCallables(r.TBWraps),
 		TestWraps:     explainCallables(r.TestWraps),
 		StepWraps:     explainCallables(r.StepWraps),
 		SetupWraps:    explainCallables(r.SetupWraps),
@@ -59,6 +60,7 @@ func explainRuntime(r axiom.Runtime) RuntimeExplanation {
 		AssertSinks:   explainCallables(r.AssertSinks),
 		ArtefactSinks: explainCallables(r.ArtefactSinks),
 		EventSinks:    explainCallables(r.EventSinks),
+		AttemptSinks:  explainCallables(r.AttemptSinks),
 	}
 }
 

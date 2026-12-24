@@ -14,6 +14,7 @@ func explainRunner(r *axiom.Runner, path map[*axiom.Runner]bool) Explanation {
 	if path[r] {
 		return Explanation{Kind: ExplanationKindRunner, Runner: &RunnerExplanation{Cycle: true}}
 	}
+
 	meta := r.Meta.Copy()
 	meta.Normalize()
 
@@ -23,18 +24,11 @@ func explainRunner(r *axiom.Runner, path map[*axiom.Runner]bool) Explanation {
 	context := r.Context.Copy()
 	context.Normalize()
 
-	fixtures := r.Fixtures.Copy()
-	fixtures.Normalize()
-
-	resources := r.Resources.Copy()
-	resources.Normalize()
-
-	plugins := explainCallables(r.Plugins)
-
+	// Parallel attempts can change the resource cache and cleanups. Read only definitions.
 	shape := &RunnerExplanation{
-		Fixtures:  sortedMapKeys(fixtures.Registry),
-		Resources: sortedMapKeys(resources.Registry),
-		Plugins:   plugins,
+		Fixtures:  sortedMapKeys(r.Fixtures.Registry),
+		Resources: sortedMapKeys(r.Resources.Registry),
+		Plugins:   explainCallables(r.Plugins),
 		Meta:      meta.Copy(),
 		Skip:      explainSkip(r.Skip),
 		Retry:     explainRetry(retry),
@@ -53,12 +47,12 @@ func explainRunner(r *axiom.Runner, path map[*axiom.Runner]bool) Explanation {
 		Retry:     shape.Retry,
 		Parallel:  shape.Parallel,
 		Context:   shape.Context,
-		Fixtures:  sortedMapKeys(fixtures.Registry),
-		Resources: sortedMapKeys(resources.Registry),
+		Fixtures:  copyStrings(shape.Fixtures),
+		Resources: copyStrings(shape.Resources),
 		Hooks:     shape.Hooks,
 		Plugins: PluginsExplanation{
-			Runner: plugins,
-			Total:  plugins.Count,
+			Runner: shape.Plugins,
+			Total:  shape.Plugins.Count,
 		},
 		Runtime: shape.Runtime,
 	}
@@ -92,35 +86,25 @@ func ExplainConfig(c *axiom.Config) Explanation {
 	context := c.Context.Copy()
 	context.Normalize()
 
-	fixtures := c.Fixtures.Copy()
-	fixtures.Normalize()
-
-	resources := axiom.Resources{}
+	source := Explanation{Runner: &RunnerExplanation{}, Resources: []string{}}
 	if c.Runner != nil {
-		resources = c.Runner.Resources.Copy()
-		resources.Normalize()
+		source = ExplainRunner(c.Runner)
 	}
 
-	runnerPlugins := CallableExplanation{}
-	runnerShape := &RunnerExplanation{}
-	if c.Runner != nil {
-		runnerShape = ExplainRunner(c.Runner).Runner
-		runnerPlugins = runnerShape.Plugins
-	}
-
-	casePlugins := CallableExplanation{}
+	plugins := source.Plugins
 	var caseExplanation *CaseExplanation
 	if c.Case != nil {
-		casePlugins = explainCallables(c.Case.Plugins)
-		caseMeta := c.Case.Meta.Copy()
+		plugins.Case = explainCallables(c.Case.Plugins)
+		plugins.Total += plugins.Case.Count
+
 		caseExplanation = &CaseExplanation{
 			ID:          c.Case.ID,
 			Name:        c.Case.Name,
 			Description: c.Case.Description,
 			ParamsType:  paramsType(c.Case.Params),
 			Fixtures:    sortedMapKeys(c.Case.Fixtures.Registry),
-			Plugins:     casePlugins,
-			Meta:        caseMeta,
+			Plugins:     plugins.Case,
+			Meta:        c.Case.Meta.Copy(),
 			Skip:        explainSkip(c.Case.Skip),
 			Retry:       explainRetry(c.Case.Retry),
 			Parallel:    explainParallel(c.Case.Parallel),
@@ -132,21 +116,17 @@ func ExplainConfig(c *axiom.Config) Explanation {
 
 	return Explanation{
 		Kind:      ExplanationKindConfig,
-		Runner:    runnerShape,
+		Runner:    source.Runner,
 		Case:      caseExplanation,
 		Meta:      meta,
 		Skip:      explainSkip(c.Skip),
 		Retry:     explainRetry(retry),
 		Parallel:  explainParallel(c.Parallel),
 		Context:   explainContext(context),
-		Fixtures:  sortedMapKeys(fixtures.Registry),
-		Resources: sortedMapKeys(resources.Registry),
+		Fixtures:  sortedMapKeys(c.Fixtures.Registry),
+		Resources: source.Resources,
 		Hooks:     explainHooks(c.Hooks),
-		Plugins: PluginsExplanation{
-			Runner: runnerPlugins,
-			Case:   casePlugins,
-			Total:  runnerPlugins.Count + casePlugins.Count,
-		},
-		Runtime: explainRuntime(c.Runtime),
+		Plugins:   plugins,
+		Runtime:   explainRuntime(c.Runtime),
 	}
 }
