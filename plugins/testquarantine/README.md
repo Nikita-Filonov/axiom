@@ -103,7 +103,8 @@ func TestQuarantineExample(t *testing.T) {
 
 ## Configuration
 
-Options apply in order when `Plugin` is called.
+`Plugin` applies options in order and panics on a `nil` option.
+The last value supplied for each setting wins.
 
 | Option               | Default      | Behavior                                                                |
 |----------------------|--------------|-------------------------------------------------------------------------|
@@ -142,24 +143,19 @@ export AXIOM_TEST_QUARANTINE_RUN=1
 
 ## Lifecycle
 
-The decision is made before the test body can fail.
+Quarantine applies before test hooks and the body run.
 
 ### What the plugin does
 
-1. Check the tag or call the configured predicate.
-2. Leave `cfg.Skip` unchanged if the case is outside quarantine or `WithRun(true)` is set.
-3. Otherwise, merge a skip with the `quarantined:` prefix.
+The tag or predicate selects cases for quarantine. Reports show the skip reason with the
+`quarantined:` prefix. The default is `quarantined: flaky`.
 
-When the runner and case both quarantine a test, the case supplies the final reason.
-Passing `WithRun(true)` on the case leaves a runner's skip in place.
-
-With the default reason, the plugin updates the config as follows.
-
-```go
-cfg.Skip = cfg.Skip.Join(axiom.NewSkip(axiom.SkipBecause("quarantined: flaky")))
-```
-
-Reporting wrappers still see the skip. [Filter exclusions](../testtags) take precedence.
+| Selection                                        | Result                                   |
+|--------------------------------------------------|------------------------------------------|
+| Outside quarantine or `WithRun(true)`            | Existing skip rules still apply.         |
+| Both runner and case quarantine the test         | The case supplies the final skip reason. |
+| Runner quarantines it, case uses `WithRun(true)` | The runner's skip stays in place.        |
+| A [tag filter](../testtags) excludes the case    | The case is absent from reports.         |
 
 ### Semantics (why pre-emptive skip)
 

@@ -28,10 +28,12 @@ type Config struct {
 // ConfigOption configures quarantine behavior.
 type ConfigOption func(*Config)
 
-// NewConfig returns a quarantine configuration with the default tag and reason.
-func NewConfig(options ...ConfigOption) Config {
+func newConfig(options ...ConfigOption) Config {
 	c := Config{Tag: DefaultTag, Reason: DefaultReason}
 	for _, option := range options {
+		if option == nil {
+			panic("testquarantine: nil option")
+		}
 		option(&c)
 	}
 

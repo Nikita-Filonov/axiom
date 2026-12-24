@@ -4,7 +4,7 @@ import "github.com/Nikita-Filonov/axiom"
 
 // Plugin applies quarantine settings to selected cases.
 func Plugin(options ...ConfigOption) axiom.Plugin {
-	settings := NewConfig(options...)
+	settings := newConfig(options...)
 
 	return func(cfg *axiom.Config) {
 		reason, quarantined := settings.decide(cfg)
