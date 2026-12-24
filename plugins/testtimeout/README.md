@@ -18,7 +18,7 @@ The global `go test -timeout` still applies to the whole test binary.
 
 ## Overview
 
-- **Default** — without a positive timeout the plugin installs no wrapper.
+- **Default** — the time limit is off until you set a positive timeout.
 - **Runner** — set a budget for every attempt with `WithRunnerPlugins`.
 - **Case** — use `WithCasePlugins` to limit a single case.
 - **Config** — enable `WithContextDeadline()` to pass the deadline to `Raw`, `DB`, `MQ` and `RPC`.
@@ -95,7 +95,8 @@ same case logs `RPC deadline set: false`. The five-second timer still applies.
 
 ## Configuration
 
-`Plugin` applies options in order when you create it.
+`Plugin` applies options in order and panics on a `nil` option.
+The last value supplied for each setting wins.
 
 | Option                   | Behavior                                                                    |
 |--------------------------|-----------------------------------------------------------------------------|
@@ -124,8 +125,8 @@ c := axiom.NewCase(
 )
 ```
 
-Installing the plugin at both levels nests two wrappers. The case timer cannot extend a shorter
-runner timeout.
+If you set timeouts on both the runner and the case, both limits apply.
+A longer case timeout cannot extend the runner's deadline.
 
 ### Environment variables
 
@@ -144,14 +145,14 @@ Each retry receives a fresh budget after any [parallel pause](../../docs/paralle
 
 ### What the plugin does
 
-- Run the wrapped action in a worker goroutine and start the timer.
-- Forward an early panic to the test goroutine for Axiom's normal panic handling.
-- On timeout, emit `testtimeout-goroutines.txt` as an artefact and report the failure.
+- Hooks, the test body and fixture cleanup run in a worker goroutine and share one time budget.
+- A panic before the deadline reaches the test goroutine for Axiom's normal panic handling.
+- A timeout fails the attempt and, by default, produces the `testtimeout-goroutines.txt` artefact.
 
 ### Semantics and caveats
 
 A declarative skip runs on the test goroutine without a worker, timer or derived deadline.
-An excluded case never enters the wrapper. A worker that outlives its budget retains its original
+Excluded cases have no timer. A worker that outlives its budget retains its original
 `cfg.Attempt`. Attempt sinks receive the final status separately.
 
 ---

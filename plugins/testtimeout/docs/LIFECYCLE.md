@@ -1,7 +1,6 @@
 # 📘 Timeout Lifecycle
 
-The timeout covers one execution of the wrapped action. Every operation inside the attempt
-shares the remaining time.
+Each attempt has one time budget. Its hooks, body and fixture cleanup share the remaining time.
 
 [Plugin overview](../README.md)
 
@@ -25,20 +24,20 @@ Start the attempt timer
 ├── test body
 ├── AfterTest
 └── fixture cleanup
-Return from the wrapper
+Stop the attempt timer
 Native cleanup on the attempt's *testing.T
 ```
 
-The diagram shows an attempt that finishes on time. If the timer expires first, the wrapper
-can return while the worker is still active. A retry gets its own timer.
+The diagram shows an attempt that finishes on time. At the deadline the test stops waiting,
+even if the worker is still running. Each retry gets a fresh budget.
 
 ---
 
 ## Context deadlines
 
 `WithContextDeadline()` derives `cfg.Context.Raw`, `DB`, `MQ` and `RPC` from their existing parents.
-An earlier parent deadline still applies. The plugin cancels the derived contexts when the
-wrapper returns, including on panic or timeout.
+An earlier parent deadline still applies. The plugin cancels the derived contexts at the end
+of the timed work, on panic or on timeout. Native cleanup runs outside the budget.
 
 For a five-second budget, a DB call that finishes after three seconds leaves at most two seconds
 for an RPC. Pass `cfg.Context.RPC` to the client so it can stop when that time runs out.
@@ -49,13 +48,14 @@ for an RPC. Pass `cfg.Context.RPC` to the client so it can stop when that time r
 
 | Worker outcome                   | What the test sees                                                      |
 |----------------------------------|-------------------------------------------------------------------------|
-| Returns before the deadline      | Normal completion, even if the timer is also ready when checked.        |
+| Returns before the deadline      | Normal completion, even if the test observes the return later.          |
 | Panics before the deadline       | The test goroutine re-raises the panic.                                 |
 | Returns at or after the deadline | A timeout, including when the body returns because its context expired. |
 | Still running at the deadline    | A timeout. The worker may continue until its operations return.         |
 
-By default the plugin captures all goroutine stacks in a 1 MiB buffer. An
-[artefact sink](../../../docs/artefact) can save the dump. Use `WithoutGoroutineDump()` to omit it.
+By default a timeout produces a stack dump of all goroutines. The dump is limited to 1 MiB,
+so large dumps can be truncated. An [artefact sink](../../../docs/artefact) can save it.
+Use `WithoutGoroutineDump()` to omit it.
 
 ---
 

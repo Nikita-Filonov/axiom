@@ -19,10 +19,12 @@ type Config struct {
 // ConfigOption configures test timeout behavior.
 type ConfigOption func(*Config)
 
-// NewConfig returns timeout settings with goroutine dumps enabled by default.
-func NewConfig(options ...ConfigOption) Config {
+func newConfig(options ...ConfigOption) Config {
 	c := Config{DumpGoroutines: true}
 	for _, option := range options {
+		if option == nil {
+			panic("testtimeout: nil option")
+		}
 		option(&c)
 	}
 

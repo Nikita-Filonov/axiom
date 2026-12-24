@@ -1,15 +1,20 @@
-package testtimeout_test
+package testtimeout
 
 import (
 	"testing"
 	"time"
 
-	"github.com/Nikita-Filonov/axiom/plugins/testtimeout"
 	"github.com/stretchr/testify/assert"
 )
 
+func TestPlugin_RejectsNilOption(t *testing.T) {
+	assert.PanicsWithValue(t, "testtimeout: nil option", func() {
+		Plugin(nil)
+	})
+}
+
 func TestNewConfig_Defaults(t *testing.T) {
-	cfg := testtimeout.NewConfig()
+	cfg := newConfig()
 
 	assert.Equal(t, time.Duration(0), cfg.Timeout)
 	assert.False(t, cfg.ContextDeadline)
@@ -17,50 +22,53 @@ func TestNewConfig_Defaults(t *testing.T) {
 	assert.Empty(t, cfg.Message)
 }
 
-func TestWithTimeout(t *testing.T) {
-	cfg := testtimeout.NewConfig(testtimeout.WithTimeout(3 * time.Second))
+func TestWithTimeout_LastValueWins(t *testing.T) {
+	cfg := newConfig(
+		WithTimeout(time.Second),
+		WithTimeout(3*time.Second),
+	)
 
 	assert.Equal(t, 3*time.Second, cfg.Timeout)
 }
 
 func TestWithContextDeadline(t *testing.T) {
-	cfg := testtimeout.NewConfig(testtimeout.WithContextDeadline())
+	cfg := newConfig(WithContextDeadline())
 
 	assert.True(t, cfg.ContextDeadline)
 }
 
 func TestWithoutGoroutineDump(t *testing.T) {
-	cfg := testtimeout.NewConfig(testtimeout.WithoutGoroutineDump())
+	cfg := newConfig(WithoutGoroutineDump())
 
 	assert.False(t, cfg.DumpGoroutines)
 }
 
 func TestWithMessage(t *testing.T) {
-	cfg := testtimeout.NewConfig(testtimeout.WithMessage("too slow"))
+	cfg := newConfig(WithMessage("too slow"))
 
 	assert.Equal(t, "too slow", cfg.Message)
 }
 
 func TestConfigFromEnv_Valid(t *testing.T) {
-	t.Setenv(testtimeout.AxiomTestTimeout, "250ms")
+	t.Setenv(AxiomTestTimeout, "250ms")
 
-	cfg := testtimeout.NewConfig(testtimeout.ConfigFromEnv())
+	cfg := newConfig(ConfigFromEnv())
 
 	assert.Equal(t, 250*time.Millisecond, cfg.Timeout)
 }
 
 func TestConfigFromEnv_Empty(t *testing.T) {
-	t.Setenv(testtimeout.AxiomTestTimeout, "")
+	t.Setenv(AxiomTestTimeout, "")
 
-	cfg := testtimeout.NewConfig(testtimeout.WithTimeout(time.Second), testtimeout.ConfigFromEnv())
+	cfg := newConfig(WithTimeout(time.Second), ConfigFromEnv())
 
 	assert.Equal(t, time.Second, cfg.Timeout, "an empty value must not override the current timeout")
 }
 
 func TestConfigFromEnv_Invalid(t *testing.T) {
-	t.Setenv(testtimeout.AxiomTestTimeout, "not-a-duration")
+	t.Setenv(AxiomTestTimeout, "not-a-duration")
 
-	cfg := testtimeout.NewConfig(testtimeout.WithTimeout(time.Second), testtimeout.ConfigFromEnv())
+	cfg := newConfig(WithTimeout(time.Second), ConfigFromEnv())
 
 	assert.Equal(t, time.Second, cfg.Timeout, "an invalid value must not override the current timeout")
 }
