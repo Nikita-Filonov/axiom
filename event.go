@@ -96,8 +96,8 @@ func (t EventType) String() string {
 	return string(t)
 }
 
-// Event records a raw execution fact for runtime event sinks. It does not
-// determine final test status or carry merged Case metadata.
+// Event records a raw execution fact for runtime event sinks. Use [AttemptOutcome]
+// for the final test status.
 type Event struct {
 	// Time is filled by NewEvent in RFC3339Nano format when omitted.
 	Time string `json:"time,omitempty"`
@@ -107,6 +107,10 @@ type Event struct {
 	Type EventType `json:"type"`
 	// Message holds optional text associated with the event.
 	Message string `json:"message,omitempty"`
+	// Context identifies the emitting case and attempt, when available.
+	Context EventContext `json:"context,omitzero"`
+	// Attributes holds typed values for Go sinks and is omitted from JSON.
+	Attributes EventAttributes `json:"-"`
 }
 
 // EventOption configures an Event built by NewEvent.
