@@ -34,6 +34,24 @@ func TestWriteFile_FailurePreservesDestination(t *testing.T) {
 	assert.Len(t, files, 2)
 }
 
+func TestWriteFile_PreservesWriteAndCleanupErrors(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tree.json")
+	var temp string
+	err := writeFile(path, func(w io.Writer) error {
+		// Replace the temporary file with a non-empty directory so removal fails.
+		file := w.(*os.File)
+		temp = file.Name()
+		require.NoError(t, file.Close())
+		require.NoError(t, os.Remove(temp))
+		require.NoError(t, os.MkdirAll(filepath.Join(temp, "child"), 0700))
+		return io.ErrClosedPipe
+	})
+
+	require.ErrorIs(t, err, io.ErrClosedPipe)
+	assert.ErrorContains(t, err, "remove "+temp)
+	assert.NoFileExists(t, path)
+}
+
 func TestWriteTreeFile_UsesRunIDAndNumber(t *testing.T) {
 	dir := t.TempDir()
 	tree := Tree{RunID: "a/../b", Name: "../../unsafe", Attempt: 3}

@@ -21,15 +21,20 @@ func writeTreeFile(dir string, tree Tree) error {
 }
 
 // Stage the JSON next to its destination so readers only see complete trees.
-func writeFile(path string, write func(io.Writer) error) error {
+func writeFile(path string, write func(io.Writer) error) (err error) {
 	file, err := os.CreateTemp(filepath.Dir(path), ".testtracing-*.tmp")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
+	defer func() {
+		if cleanupErr := os.Remove(file.Name()); cleanupErr != nil && !errors.Is(cleanupErr, os.ErrNotExist) {
+			err = errors.Join(err, cleanupErr)
+		}
+	}()
 
 	if err := errors.Join(write(file), file.Close()); err != nil {
 		return err
 	}
+
 	return os.Rename(file.Name(), path)
 }
