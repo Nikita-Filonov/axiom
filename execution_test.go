@@ -351,11 +351,13 @@ func TestExecution_RetryIdentityHelperProcess(t *testing.T) {
 	var wrappers []*loggingTB
 	runnerOptions := []axiom.RunnerOption{
 		axiom.WithRunnerRetry(axiom.WithRetryTimes(3)),
-		axiom.WithRunnerRuntime(axiom.WithRuntimeEventSink(func(e axiom.Event) {
-			if e.Type == axiom.EventTypeCaseStart {
-				starts = append(starts, e.Context)
-			}
-		})),
+		axiom.WithRunnerRuntime(
+			axiom.WithRuntimeEventSink(func(e axiom.Event) {
+				if e.Type == axiom.EventTypeCaseStart {
+					starts = append(starts, e.Context)
+				}
+			}),
+		),
 		axiom.WithRunnerPlugins(func(cfg *axiom.Config) {
 			pluginConfigs = append(pluginConfigs, cfg)
 			cfg.Runtime.EmitTBWrap(func(next testing.TB) testing.TB {
@@ -506,9 +508,11 @@ func TestExecution_PolicySkipEmitsCaseSkip(t *testing.T) {
 			var events []axiom.Event
 			c := axiom.NewCase(
 				axiom.WithCaseSkip(axiom.SkipBecause("reason")),
-				axiom.WithCaseRuntime(axiom.WithRuntimeEventSink(func(e axiom.Event) {
-					events = append(events, e)
-				})),
+				axiom.WithCaseRuntime(
+					axiom.WithRuntimeEventSink(func(e axiom.Event) {
+						events = append(events, e)
+					}),
+				),
 			)
 			runner.RunCase(t, c, func(*axiom.Config) {
 				t.Error("skipped action ran")

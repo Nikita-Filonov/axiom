@@ -911,7 +911,9 @@ func TestFixtureLifecycle_PanicsPreserveUnwindingAndEvents(t *testing.T) {
 			assert.Equal(t, order, snapshot.Order)
 			assert.Zero(t, snapshot.Cleanups, "teardown must drain the registry even when cleanup panics")
 			require.Len(t, snapshot.Results, 1)
-			assert.Equal(t, axiom.AttemptFailed, snapshot.Results[0].Outcome.Status)
+			attempt := snapshot.Results[0]
+			require.NotEmpty(t, attempt.RunID)
+			assert.Equal(t, axiom.AttemptFailed, attempt.Outcome.Status)
 
 			events := []axiom.EventType{
 				axiom.EventTypeCaseStart,
@@ -931,6 +933,16 @@ func TestFixtureLifecycle_PanicsPreserveUnwindingAndEvents(t *testing.T) {
 				assert.Equal(t, mode+" boom", snapshot.Events[len(snapshot.Events)-2].Message)
 			}
 			requireEventTypes(t, snapshot.Events, events...)
+
+			want := axiom.EventContext{
+				RunID:    attempt.RunID,
+				CaseID:   "C1",
+				Attempt:  1,
+				CaseName: mode,
+			}
+			for _, event := range snapshot.Events {
+				assert.Equal(t, want, event.Context, "%s", event.Type)
+			}
 		})
 	}
 }
@@ -951,6 +963,7 @@ func TestFixtureLifecyclePanicProbe(t *testing.T) {
 	})
 
 	testCase := axiom.NewCase(
+		axiom.WithCaseID("C1"),
 		axiom.WithCaseName(mode),
 		axiom.WithCaseHooks(
 			axiom.WithBeforeTest(func(cfg *axiom.Config) {
