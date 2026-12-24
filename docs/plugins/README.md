@@ -158,6 +158,8 @@ RunCase
 - **Planning versus attempts.** `cfg.Attempt.Number` is zero on the planning `Config` and one-based on attempts.
   `cfg.T()` can return the root `*testing.T` during planning, so it does not identify a running attempt. An event sink
   and test wrapper observe a policy skip on a fresh, one-based attempt Config. Planning emits no attempt events.
+- **Scheduling.** Set [Parallel](../parallel#lifecycle) and [Retry](../retry) during planning.
+  Changes on later Configs apply only to those Configs. The scheduler keeps the original plan.
 - **Prepared versus terminal attempts.** During installation, a filter may call `cfg.Attempt.Exclude`. After
   installation, the submitted `cfg.Attempt` is an immutable prepared snapshot and its `Outcome` remains nil. Consume
   final status from the `Attempt` passed to an attempt sink. Do not wait for or poll it through `Config`.

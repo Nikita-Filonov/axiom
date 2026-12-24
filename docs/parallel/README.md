@@ -21,7 +21,7 @@ Steps inside a case still run in the order the test calls them.
 - **Default** — cases run sequentially.
 - **Runner** — `WithRunnerParallel` sets the scheduling mode for all cases.
 - **Case** — `WithCaseParallel` enables or disables parallel execution for one case.
-- **Config** — `cfg.Parallel.Enabled` holds the effective setting for the current case.
+- **Config** — Axiom reads `cfg.Parallel.Enabled` from the planning Config for the whole case.
 
 > **A parallel case can start its action after `RunCase` returns.** Use `t.Cleanup` on the parent test
 > or a [runner resource](../resource) for dependencies that must stay available until all cases finish.
@@ -117,6 +117,10 @@ The flags below show a new case's settings before merging with the runner.
 ---
 
 ## Lifecycle
+
+Axiom fixes the parallel mode after [plugins](../plugins#lifecycle-and-state) run on the planning
+Config (`cfg.Attempt.Number == 0`). Changing `cfg.Parallel` on an individual attempt only changes
+that Config. It cannot pause the attempt or move it out of a parallel case.
 
 Axiom uses Go's native `t.Parallel()` scheduling. The example runs in the following order.
 

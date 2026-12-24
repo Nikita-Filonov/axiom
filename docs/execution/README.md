@@ -337,7 +337,7 @@ wait for a safe parent delivery boundary.
 
 ### Delivery rules
 
-- `Complete(Result)` and public attempt sinks receive at most one terminal value per attempt.
+- Each attempt sink receives at most one terminal value per attempt.
 - This is the engine's last notification for that attempt. Reporters can publish the complete event stream here.
 - Normal completion delivers one value. Fatal process termination may deliver none.
 - A sequential attempt normally delivers after its own `t.Run` completes.
@@ -467,6 +467,8 @@ func WorkerScope() axiom.Plugin {
 
 - Plugins run once on the planning Config and again on every prepared attempt Config.
 - Planning has `Attempt.Number == 0` and emits no attempt lifecycle events.
+- Axiom reads `Parallel` and `Retry` once after planning. Changing them on an attempt Config
+  leaves the schedule, attempt limit and retry delay unchanged.
 - Every Run, Skip, and Exclude decision uses a fresh one-based attempt Config.
 - Runner plugins run before Case plugins.
 - `Attempt.Exclude` is the only supported decision mutation during installation.
@@ -486,41 +488,52 @@ and terminal observation. It imports only the standard library. The root package
 execution.Run(parent, plan)
 ```
 
-`Plan` owns scheduling parameters and a lazy `Prepare(PrepareContext) Spec` callback. A `Spec` is the flat contract of
-one attempt.
+`Plan` sets the parallel mode, attempt limit and retry delay for the entire run.
+The scheduler calls `Prepare(PrepareContext)` only when it needs a fresh attempt.
 
 ```go
 type Spec struct {
 	Name     string
 	Decision Decision
-	Parallel bool
 
 	Bind func(*testing.T)
 
+	Lifecycle Lifecycle
+	Observer  Observer
+}
+
+type Lifecycle struct {
 	Around func(func())
 
 	Before  func()
 	Body    func()
 	After   func()
 	Release func()
+}
 
-	Observe  func(Event)
-	Complete func(Result)
+type Observer struct {
+	OnEvent    func(Event)
+	OnComplete func(Result)
 }
 ```
 
-`Observe` carries execution and scheduling facts, including `AttemptRetryScheduled`. `Complete`
-delivers the terminal result after the last `Observe` callback for the attempt.
+- **Bind** attaches the native `*testing.T` when Go enters the subtest.
+- **Lifecycle** runs the callbacks admitted by the attempt's decision. A policy skip enters only
+  `Around`. An exclusion bypasses all lifecycle callbacks.
+- **Observer** receives execution events through `OnEvent`. If the scheduler chooses to retry,
+  `AttemptRetryScheduled` is the last event. `OnComplete` then delivers the terminal result.
 
 | File                                                                         | Responsibility                                    |
 |------------------------------------------------------------------------------|---------------------------------------------------|
 | [`execution.go`](../../execution.go)                                         | adapt Axiom Configs, events, and terminal results |
 | [`internal/execution/plan.go`](../../internal/execution/plan.go)             | scheduling and lazy preparation contract          |
-| [`internal/execution/spec.go`](../../internal/execution/spec.go)             | callbacks for one immutable attempt               |
+| [`internal/execution/spec.go`](../../internal/execution/spec.go)             | definition of one prepared attempt                |
+| [`internal/execution/lifecycle.go`](../../internal/execution/lifecycle.go)   | wrappers, hooks, body and release                 |
+| [`internal/execution/observer.go`](../../internal/execution/observer.go)     | event and terminal result callbacks               |
 | [`internal/execution/decision.go`](../../internal/execution/decision.go)     | Run, Skip, and Exclude instructions               |
-| [`internal/execution/run.go`](../../internal/execution/run.go)               | parallel container and retry loop                 |
+| [`internal/execution/run.go`](../../internal/execution/run.go)               | parallel scheduling and retry decisions           |
 | [`internal/execution/attempt.go`](../../internal/execution/attempt.go)       | native subtest, callback gate, and unwinding      |
-| [`internal/execution/completion.go`](../../internal/execution/completion.go) | confirmed completion and retry eligibility        |
+| [`internal/execution/completion.go`](../../internal/execution/completion.go) | capture and deliver each result once              |
 | [`internal/execution/event.go`](../../internal/execution/event.go)           | execution and scheduling facts                    |
 | [`internal/execution/result.go`](../../internal/execution/result.go)         | terminal selection/result contract                |
 | [`internal/execution/outcome.go`](../../internal/execution/outcome.go)       | native status and timing                          |
