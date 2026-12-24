@@ -32,7 +32,7 @@ Tests can describe checks through `cfg.Assert` and choose the assertion backend 
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testassert@v0.36.0
+go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testassert@v0.37.0
 ```
 
 ---
@@ -41,6 +41,7 @@ go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/p
 
 The case checks equality, booleans, errors and nil values in three steps. Each step uses only
 Axiom constructors. Save the example as `assert_test.go` and run `go test -count=1 assert_test.go`.
+See the [runnable example](example_test.go) for a check on a parsed value.
 
 ```go
 package example_test
