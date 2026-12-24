@@ -80,8 +80,8 @@ func (r *recorder) finish(t testOutcome) {
 
 // reconcile confirms an existing record without reading a finished testing.T.
 // Final timing excludes waiting for the parent to deliver a parallel result.
-func (r *recorder) reconcile(attempt axiom.Attempt) {
-	if attempt.Outcome == nil {
+func (r *recorder) reconcile(result axiom.Attempt) {
+	if result.Outcome == nil {
 		return
 	}
 
@@ -92,12 +92,12 @@ func (r *recorder) reconcile(attempt axiom.Attempt) {
 	}
 
 	confirmed := *r.attempt
-	confirmed.Start = attempt.Outcome.StartedAt
-	confirmed.Duration = attempt.Outcome.CleanupAt.Sub(confirmed.Start)
+	confirmed.Start = result.Outcome.StartedAt
+	confirmed.Duration = result.Outcome.CleanupAt.Sub(confirmed.Start)
 	switch {
-	case r.failed || attempt.Outcome.Status == axiom.AttemptFailed:
+	case r.failed || result.Outcome.Status == axiom.AttemptFailed:
 		confirmed.Status = statusFailed
-	case attempt.Outcome.Status == axiom.AttemptSkipped:
+	case result.Outcome.Status == axiom.AttemptSkipped:
 		confirmed.Status = statusSkipped
 	default:
 		confirmed.Status = statusPassed

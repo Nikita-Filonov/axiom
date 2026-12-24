@@ -91,12 +91,12 @@ func TestRecorderConfirmsPublishedAttempt(t *testing.T) {
 
 func TestRecorderIgnoresResultsWithoutARecord(t *testing.T) {
 	r := &recorder{reporter: NewReporter()}
-	for _, attempt := range []axiom.Attempt{
+	for _, result := range []axiom.Attempt{
 		{Decision: axiom.Decision{Kind: axiom.DecisionExclude}},
 		{Decision: axiom.Decision{Kind: axiom.DecisionRun}},
 		{Outcome: &axiom.AttemptOutcome{Status: axiom.AttemptPassed}},
 	} {
-		r.reconcile(attempt)
+		r.reconcile(result)
 	}
 	assert.Empty(t, r.reporter.snapshot())
 }

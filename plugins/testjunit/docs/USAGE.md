@@ -33,8 +33,8 @@ var runner = axiom.NewRunner(
 ```
 
 Each completed attempt updates the XML file. Late status or timing corrections update it again.
-No JUnit-specific `TestMain` or final `WriteFile` call is required. Creating `Plugin(...)` prepares
-settings. Axiom registers the output when it installs the plugin on a config.
+No JUnit-specific `TestMain` or final `WriteFile` call is required. A [shared reporter](LIFECYCLE.md#shared-reporters)
+starts using the path when Axiom installs the plugin on a config.
 
 ---
 
@@ -58,8 +58,9 @@ testjunit.Plugin(
 )
 ```
 
-Handlers run without internal locks and can run concurrently. Avoid failing or skipping tests inside a handler.
-An automatic write failure leaves the test exit code unchanged. A later publication retries the full snapshot.
+Handlers can run concurrently. A handler can call `reporter.WriteFile` to save a fallback copy.
+Avoid failing or skipping tests inside a handler. An automatic write failure leaves the test
+exit code unchanged. A later publication retries the full report.
 
 ---
 

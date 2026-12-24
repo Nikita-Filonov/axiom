@@ -19,23 +19,21 @@ finishes the attempt.
 ## Publication
 
 ```text
-Plugin(options...)        → prepare settings and writer
-Plugin installation       → register output and recorder
-case.start / case.skip    → register attempt cleanup
-Attempt cleanup           → record outcome and publish XML
-Terminal Attempt          → update the record and publish changes
+case.start / case.skip  → one attempt begins
+Attempt cleanup         → the provisional result appears in the report
+Final outcome           → any correction updates the same testcase
 ```
 
-Construction leaves the reporter untouched. Neither construction nor installation writes files.
+Creating the plugin leaves a shared reporter unchanged. If you set `WithOutputFile`,
+the first completed attempt writes the file. Planning alone produces no XML.
 
 ### Provisional results
 
 The attempt cleanup runs after the body, hooks, fixture cleanup, child subtests and later-registered
 cleanups. Earlier-registered callbacks can still fail, so this first result is provisional.
 
-The recorder subscribes to `EmitAttemptSink` for terminal status and timing. It needs no parent cleanup
-and never reads a completed `testing.T` again. Confirmation updates the same record, preserving skip
-reasons and lifecycle error messages. A lifecycle error takes precedence over a passed status.
+When Axiom confirms the final status and duration, the testcase keeps its skip reason or
+lifecycle error message. A lifecycle failure takes precedence over a passing result.
 
 ### Final duration
 
@@ -81,7 +79,7 @@ Installation does not publish existing results. The next completed attempt or st
 - One default reporter is created per `Plugin(...)` call.
 - Reusing the same plugin shares its reporter.
 - Installing the same reporter twice on one Axiom Config records the attempt once. The first suite name wins.
-- A repeated installation can add another output path without adding another recorder.
+- A second installation can add an output path without duplicating the testcase.
 - Repeated registration of the same absolute cleaned output path uses the first installed error handler.
 - Separate reporters writing the same path are unsupported. Symlink aliases are not deduplicated.
 - A reporter's zero value works. Do not copy it after first use.
@@ -90,19 +88,12 @@ Installation does not publish existing results. The next completed attempt or st
 
 ## Files and concurrency
 
-`Reporter.WriteFile` serializes automatic and manual exports on that reporter. It acquires the export lock
-before taking the result snapshot, preventing an older concurrent export from replacing a newer snapshot.
-The collection lock is released before encoding and file I/O. Error handlers run after export locks are released.
-
-```text
-lock export → snapshot → encode into sibling temporary file → close → rename → unlock
-```
-
-An unsuccessful write before rename leaves the previous report intact. Replacement uses `os.Rename` and inherits
-the platform's filesystem guarantees. Temporary files are removed. Power loss can still affect durability.
-
-`Reporter.Write` requires separate writers or caller-provided synchronization. Different processes must use different
-output paths. Process-local locks do not merge reports from separate Go test binaries.
+- **File exports** — automatic output and `Reporter.WriteFile` on the same reporter run one at a time.
+  An older snapshot cannot overwrite a newer one. The reporter can collect more results during a write.
+- **Write failures** — a failure before replacement leaves the previous report intact. Replacement follows
+  the platform's `os.Rename` guarantees. A successful write does not guarantee recovery after power loss.
+- **Custom writers** — use separate writers for concurrent `Reporter.Write` calls or synchronize access yourself.
+- **Test binaries** — give each process its own path. Separate reporters cannot merge results through a shared file.
 
 ---
 
