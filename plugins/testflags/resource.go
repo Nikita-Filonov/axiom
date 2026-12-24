@@ -13,8 +13,8 @@ import (
 // It panics for a nil option or source. Configure runners before execution.
 // Repeated installation replaces the definition, following Axiom resource rules.
 func Resource(options ...ConfigOption) axiom.ResourceRegistrar {
-	c := newConfig(options...)
-	return axiom.DefineResource(stateKey.Name(), c.build)
+	settings := newConfig(options...)
+	return axiom.DefineResource(stateKey.Name(), settings.build)
 }
 
 // Get returns the runner's flag snapshot or panics if TryGet fails.
