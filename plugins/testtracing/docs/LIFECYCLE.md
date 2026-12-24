@@ -16,23 +16,26 @@ Each config records its own ordered stream of [Axiom events](../../../docs/event
 
 ## Registration and cleanup
 
-Selecting a destination registers an event sink, a test wrapper and a terminal attempt sink.
-Planning alone creates no record and writes no files.
+Tracing starts with the first event on a config. Planning alone creates no record and writes
+no files. For a case that runs, the trace follows the attempt through cleanup.
 
 ```text
-First event       Copy Case, Meta and the prepared Attempt
-Subsequent events Append in emission order, preserving repeats
-case.finish       Test execution ends
-Native cleanup    Capture remaining events until the wrapper's cleanup closes the sink
-Terminal attempt  Attach the outcome, publish outputs and release the attempt unless WithTrace retains it
+First event        → the trace captures the case, metadata and initial attempt
+Subsequent events  → events appear in order, including repeats
+case.finish        → execution ends, but the status can still change
+Native cleanup     → callbacks registered by hooks and the body can still add events
+Final outcome      → the tree gets its status and duration, then automatic output runs
 ```
+
+Cleanups registered before tracing starts can run too late to contribute events.
+Use `WithTrace` to keep the history after completion.
 
 | Registration                                 | Result                                                         |
 |----------------------------------------------|----------------------------------------------------------------|
-| Same trace on the runner and the case        | One set of callbacks. The first installation sets the outputs. |
+| Same trace on the runner and the case        | One record. The first installation selects the outputs.        |
 | Two traces on one config                     | Both collectors receive the events independently.              |
 | Same trace on different configs              | Separate records for parallel cases and retries.               |
-| Same trace reinstalled after cleanup         | The closed recorder stays closed.                              |
+| Same trace reinstalled after cleanup         | Recording does not resume on that config.                      |
 | Same plugin without a trace, installed twice | One copy of each selected output.                              |
 | Different plugins without a trace            | Each plugin publishes its own output.                          |
 
@@ -43,9 +46,9 @@ until an attempt outcome arrives. An interrupted process can leave an attempt wi
 
 ## Tree construction
 
-`trace.Trees()` builds [one tree per attempt](TREES.md) from the raw events. Automatic output builds
-a tree only for eligible attempts. Events emitted by native cleanup after `case.finish` start at the root.
-Runner and shared resource events go through the runner runtime, outside the config's event stream.
+`trace.Trees()` builds [one tree per attempt](TREES.md) from the raw events. Events from native
+cleanup after `case.finish` appear at the root. Runner-wide `BeforeAll`, `AfterAll` and shared
+resource operations fall outside the attempt tree.
 
 ---
 
@@ -57,13 +60,12 @@ Runner and shared resource events go through the runner runtime, outside the con
 | Native skip                  | The final outcome supplies the skipped status.                          |
 | Filter exclusion             | `case.excluded` stays in the raw snapshot. No tree or automatic output. |
 | Retry                        | One tree per attempt. Use `RunID` and `Attempt` to correlate them.      |
-| Parallel cases               | Independent trees. Each is published on terminal delivery.              |
+| Parallel cases               | Independent trees. Each is published when its final outcome arrives.    |
 | Concurrent steps on one case | Raw events remain available. Parent relationships can be ambiguous.     |
 
 The final status and duration come from [AttemptOutcome](../../../docs/execution).
 A finish event alone cannot account for a failure in a child test or a native cleanup.
 Use the parent test boundary or wait for `m.Run()` to return before exporting parallel cases.
 
-A single plugin serializes its writes to the pretty printer. If multiple plugins or manual exports
-share a writer, synchronize the writer yourself. Error handlers run outside internal locks and
-can be called concurrently.
+Each plugin prints one tree at a time. If multiple plugins or manual exports share a writer,
+synchronize access yourself. Error handlers can run concurrently.

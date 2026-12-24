@@ -23,8 +23,8 @@ Choose whether to keep events for inspection, print trees as attempts finish or 
 | `WithOutputDir(dir)`                 | None                      | One JSON file per attempt  |
 | `WithTrace(trace)` and either output | Full history              | Selected formats           |
 
-`Plugin()` installs no callbacks until you select a destination. `WithFailureOnly()` and
-`WithErrorHandler(fn)` customize automatic output. They do not enable it by themselves.
+Tracing stays off until you select a destination. `WithFailureOnly()` and `WithErrorHandler(fn)`
+customize automatic output. They do not enable it by themselves.
 
 ---
 

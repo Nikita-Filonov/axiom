@@ -114,7 +114,7 @@ PASSED  AUTH-1  User registration  ·  attempt #1  ·  123µs
 | `WithErrorHandler(fn)` | Handle automatic output errors. The default uses `log.Print`. |
 
 A nil option, config, trace, writer or handler panics. Empty and whitespace-only paths also panic.
-The last option for a setting wins. With no collector or output, `Plugin()` installs no callbacks.
+The last option for a setting wins. Tracing stays off until you select a collector or output.
 
 ### Repeated installation
 
