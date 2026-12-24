@@ -1,16 +1,14 @@
 package testquarantine
 
-import (
-	"github.com/Nikita-Filonov/axiom"
-)
+import "github.com/Nikita-Filonov/axiom"
 
 // Plugin applies quarantine settings to selected cases.
 func Plugin(options ...ConfigOption) axiom.Plugin {
-	cfg := NewConfig(options...)
+	settings := NewConfig(options...)
 
-	return func(e *axiom.Config) {
-		reason, quarantined := cfg.decide(e)
-		if !quarantined || cfg.Run {
+	return func(cfg *axiom.Config) {
+		reason, quarantined := settings.decide(cfg)
+		if !quarantined || settings.Run {
 			return
 		}
 
@@ -18,6 +16,6 @@ func Plugin(options ...ConfigOption) axiom.Plugin {
 			reason = DefaultReason
 		}
 
-		e.Skip = e.Skip.Join(axiom.NewSkip(axiom.SkipBecause("quarantined: " + reason)))
+		cfg.Skip = cfg.Skip.Join(axiom.NewSkip(axiom.SkipBecause("quarantined: " + reason)))
 	}
 }

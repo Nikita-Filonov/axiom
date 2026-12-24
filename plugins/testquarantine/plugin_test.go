@@ -8,6 +8,17 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestPlugin_LastMatchingRuleSetsTheReason(t *testing.T) {
+	cfg := &axiom.Config{Meta: axiom.Meta{Tags: []string{"quarantine"}}}
+
+	testquarantine.Plugin(testquarantine.WithReason("runner"))(cfg)
+	testquarantine.Plugin(testquarantine.WithReason("case"))(cfg)
+	testquarantine.Plugin(testquarantine.WithRun(true))(cfg)
+
+	assert.True(t, cfg.Skip.Enabled)
+	assert.Equal(t, "quarantined: case", cfg.Skip.Reason)
+}
+
 func TestPlugin_TagMatch_Skips(t *testing.T) {
 	p := testquarantine.Plugin()
 

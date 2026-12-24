@@ -29,10 +29,10 @@ type Config struct {
 type ConfigOption func(*Config)
 
 // NewConfig returns a quarantine configuration with the default tag and reason.
-func NewConfig(opts ...ConfigOption) Config {
+func NewConfig(options ...ConfigOption) Config {
 	c := Config{Tag: DefaultTag, Reason: DefaultReason}
-	for _, opt := range opts {
-		opt(&c)
+	for _, option := range options {
+		option(&c)
 	}
 
 	return c
@@ -69,12 +69,12 @@ func ConfigFromEnv() ConfigOption {
 	}
 }
 
-func (c Config) decide(e *axiom.Config) (string, bool) {
+func (c Config) decide(cfg *axiom.Config) (string, bool) {
 	if c.Predicate != nil {
-		return c.Predicate(e)
+		return c.Predicate(cfg)
 	}
 
-	if hasTag(e.Meta.Tags, c.Tag) {
+	if hasTag(cfg.Meta.Tags, c.Tag) {
 		return c.Reason, true
 	}
 

@@ -32,7 +32,7 @@ Enable them in a separate job when you want to check whether they still fail.
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testquarantine@v0.18.0
+go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testquarantine@v0.19.0
 ```
 
 ---
@@ -41,6 +41,7 @@ go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/p
 
 The runner records the issue number in the skip reason and lets the job decide whether to execute
 the login flow. Save the example as `quarantine_test.go` and run `go test -v -count=1 quarantine_test.go`.
+The [runnable example](example_test.go) shows the skipped attempt that reporters receive.
 
 ```go
 package example_test
@@ -148,6 +149,9 @@ The decision is made before the test body can fail.
 1. Check the tag or call the configured predicate.
 2. Leave `cfg.Skip` unchanged if the case is outside quarantine or `WithRun(true)` is set.
 3. Otherwise, merge a skip with the `quarantined:` prefix.
+
+When the runner and case both quarantine a test, the case supplies the final reason.
+Passing `WithRun(true)` on the case leaves a runner's skip in place.
 
 With the default reason, the plugin updates the config as follows.
 
