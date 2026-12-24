@@ -5,15 +5,15 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// Option configures the OpenTelemetry plugin.
-type Option func(*Config)
+// ConfigOption configures the OpenTelemetry plugin.
+type ConfigOption func(*Config)
 
 // Config selects the tracer provider. The global provider is used by default.
 type Config struct {
 	TracerProvider trace.TracerProvider
 }
 
-func newConfig(options ...Option) Config {
+func newConfig(options ...ConfigOption) Config {
 	c := Config{TracerProvider: otel.GetTracerProvider()}
 	for _, option := range options {
 		if option == nil {
@@ -29,6 +29,6 @@ func newConfig(options ...Option) Config {
 
 // WithTracerProvider uses provider instead of the global tracer provider.
 // The caller owns its SDK lifecycle, including flushing and shutdown.
-func WithTracerProvider(provider trace.TracerProvider) Option {
+func WithTracerProvider(provider trace.TracerProvider) ConfigOption {
 	return func(c *Config) { c.TracerProvider = provider }
 }

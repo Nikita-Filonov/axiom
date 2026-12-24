@@ -33,18 +33,18 @@ Use [testtracing](../testtracing) to inspect raw Axiom events in memory.
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testotel@v0.8.0
+go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testotel@v0.9.0
 ```
+
+---
+
+## Example
 
 The example also imports the OpenTelemetry SDK and its in-memory span recorder.
 
 ```sh
 go get go.opentelemetry.io/otel/sdk/trace/tracetest@v1.44.0
 ```
-
----
-
-## Example
 
 The test records spans in memory without a collector. Save it as `otel_test.go` and run
 `go test -v -count=1 otel_test.go`. See also the [runnable example](example_test.go).
@@ -146,7 +146,8 @@ The plugin is a separate Go module. Axiom core has no OpenTelemetry dependency.
 | `testotel.Plugin()`                                      | The global provider configured by your application. |
 | `testotel.Plugin(testotel.WithTracerProvider(provider))` | The provider passed to this plugin.                 |
 
-A nil option or provider panics. Reapplying the plugin to the same config creates no extra span.
+A nil option or provider panics. The first installation on a config selects the tracer.
+Later installations create no extra span.
 
 For an external collector, replace the in-memory recorder with a processor and an OTLP exporter.
 Your application configures the SDK, exporter and destination. Flush and shut down the provider

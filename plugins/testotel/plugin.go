@@ -8,18 +8,20 @@ const instrumentationName = "github.com/Nikita-Filonov/axiom/plugins/testotel"
 // Axiom lifecycle event types and names; event messages, logs, assertion text,
 // and artefact content are never exported. Applying it twice to one Config
 // does not create duplicate spans. A nil option or provider panics.
-func Plugin(options ...Option) axiom.Plugin {
-	c := newConfig(options...)
-	tracer := c.TracerProvider.Tracer(instrumentationName)
+func Plugin(options ...ConfigOption) axiom.Plugin {
+	settings := newConfig(options...)
+	tracer := settings.TracerProvider.Tracer(instrumentationName)
 
 	return func(cfg *axiom.Config) {
 		if cfg == nil {
 			panic("testotel: nil config")
 		}
-		a, installed := installAttempt(cfg, tracer)
+
+		state, installed := installAttempt(cfg, tracer)
 		if !installed {
 			return
 		}
-		cfg.Runtime.EmitEventSink(a.observe)
+
+		cfg.Runtime.EmitEventSink(state.observe)
 	}
 }
