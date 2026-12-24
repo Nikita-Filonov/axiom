@@ -32,6 +32,7 @@ func TestNewEvent_NormalizesTimeAndUsesTypeField(t *testing.T) {
 	assert.Contains(t, string(data), `"message":"hello"`)
 	assert.NotContains(t, string(data), `"event"`)
 	assert.NotContains(t, string(data), `"status"`)
+	assert.NotContains(t, string(data), `"context"`)
 	assert.NotContains(t, string(data), `"case"`)
 	assert.NotContains(t, string(data), `"attempt"`)
 }

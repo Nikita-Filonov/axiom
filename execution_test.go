@@ -347,9 +347,15 @@ func TestExecution_RetryIdentityHelperProcess(t *testing.T) {
 
 	var pluginConfigs []*axiom.Config
 	var actionAttempts []axiom.Attempt
+	var starts []axiom.EventContext
 	var wrappers []*loggingTB
 	runnerOptions := []axiom.RunnerOption{
 		axiom.WithRunnerRetry(axiom.WithRetryTimes(3)),
+		axiom.WithRunnerRuntime(axiom.WithRuntimeEventSink(func(e axiom.Event) {
+			if e.Type == axiom.EventTypeCaseStart {
+				starts = append(starts, e.Context)
+			}
+		})),
 		axiom.WithRunnerPlugins(func(cfg *axiom.Config) {
 			pluginConfigs = append(pluginConfigs, cfg)
 			cfg.Runtime.EmitTBWrap(func(next testing.TB) testing.TB {
@@ -371,6 +377,10 @@ func TestExecution_RetryIdentityHelperProcess(t *testing.T) {
 		assert.NotSame(t, wrappers[0].TB, wrappers[1].TB)
 		runID := pluginConfigs[0].Attempt.RunID
 		require.NotEmpty(t, runID)
+		require.Equal(t, []axiom.EventContext{
+			{RunID: runID, Attempt: 1},
+			{RunID: runID, Attempt: 2},
+		}, starts)
 		matches := true
 		for number, cfg := range pluginConfigs {
 			matches = assert.Equal(t, runID, cfg.Attempt.RunID) && matches
@@ -407,11 +417,7 @@ func TestExecution_PluginSkipOnFirstAttemptStopsRetries(t *testing.T) {
 		{name: "parallel retry", parallel: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			type observedEvent struct {
-				attempt axiom.Attempt
-				event   axiom.Event
-			}
-			var events []observedEvent
+			var events []axiom.Event
 			var pluginInstalls, actions int
 			runnerOptions := []axiom.RunnerOption{
 				axiom.WithRunnerRetry(axiom.WithRetryTimes(3)),
@@ -421,7 +427,7 @@ func TestExecution_PluginSkipOnFirstAttemptStopsRetries(t *testing.T) {
 						cfg.Skip = axiom.NewSkip(axiom.SkipBecause("plugin decision"))
 					}
 					cfg.Runtime.EmitEventSink(func(event axiom.Event) {
-						events = append(events, observedEvent{attempt: cfg.Attempt, event: event})
+						events = append(events, event)
 					})
 				}),
 			}
@@ -436,9 +442,9 @@ func TestExecution_PluginSkipOnFirstAttemptStopsRetries(t *testing.T) {
 			})
 
 			require.Len(t, events, 1, "a skipped attempt has no start or finish event")
-			assert.Equal(t, axiom.EventTypeCaseSkip, events[0].event.Type)
-			assert.Equal(t, "plugin decision", events[0].event.Message)
-			assert.Equal(t, 1, events[0].attempt.Number)
+			assert.Equal(t, axiom.EventTypeCaseSkip, events[0].Type)
+			assert.Equal(t, "plugin decision", events[0].Message)
+			assert.Equal(t, 1, events[0].Context.Attempt)
 			assert.Equal(t, 2, pluginInstalls, "the skipped attempt must stop retries")
 			assert.Zero(t, actions)
 		})
@@ -483,11 +489,6 @@ func TestExecution_PluginRetryTimesBelowOneHelperProcess(t *testing.T) {
 }
 
 func TestExecution_PolicySkipEmitsCaseSkip(t *testing.T) {
-	type observed struct {
-		attempt int
-		event   axiom.Event
-	}
-
 	for _, tc := range []struct {
 		name     string
 		parallel bool
@@ -497,27 +498,26 @@ func TestExecution_PolicySkipEmitsCaseSkip(t *testing.T) {
 		{name: "parallel retry", parallel: true, attempt: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var events []observed
-			runner := axiom.NewRunner(
-				axiom.WithRunnerRetry(axiom.WithRetryTimes(2)),
-				axiom.WithRunnerPlugins(func(cfg *axiom.Config) {
-					cfg.Runtime.EmitEventSink(func(e axiom.Event) {
-						events = append(events, observed{attempt: cfg.Attempt.Number, event: e})
-					})
-				}),
-			)
+			runner := axiom.NewRunner(axiom.WithRunnerRetry(axiom.WithRetryTimes(2)))
 			if tc.parallel {
 				runner.Parallel = axiom.NewParallel(axiom.WithParallelEnabled())
 			}
 
-			runner.RunCase(t, axiom.NewCase(axiom.WithCaseSkip(axiom.SkipBecause("reason"))), func(*axiom.Config) {
+			var events []axiom.Event
+			c := axiom.NewCase(
+				axiom.WithCaseSkip(axiom.SkipBecause("reason")),
+				axiom.WithCaseRuntime(axiom.WithRuntimeEventSink(func(e axiom.Event) {
+					events = append(events, e)
+				})),
+			)
+			runner.RunCase(t, c, func(*axiom.Config) {
 				t.Error("skipped action ran")
 			})
 
 			require.Len(t, events, 1)
-			assert.Equal(t, axiom.EventTypeCaseSkip, events[0].event.Type)
-			assert.Equal(t, "reason", events[0].event.Message)
-			assert.Equal(t, tc.attempt, events[0].attempt)
+			assert.Equal(t, axiom.EventTypeCaseSkip, events[0].Type)
+			assert.Equal(t, "reason", events[0].Message)
+			assert.Equal(t, tc.attempt, events[0].Context.Attempt)
 		})
 	}
 }
