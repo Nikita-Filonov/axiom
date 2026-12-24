@@ -3,14 +3,14 @@ package execution
 import "time"
 
 // Plan describes a logical run. MaxAttempts must be at least one and
-// RetryDelay non-negative. Prepare must supply fresh callbacks for each attempt;
-// retries never reuse a previous attempt's mutable state. Parallel controls the
-// container for parallel retries; Spec.Parallel controls individual attempts.
+// RetryDelay non-negative. Prepare supplies fresh callbacks for each attempt.
+// Parallel applies to the whole run. When retries are enabled, the container
+// runs in parallel and its attempts run sequentially.
 type Plan struct {
 	Name        string
 	Parallel    bool
-	RetryDelay  time.Duration
 	MaxAttempts int
+	RetryDelay  time.Duration
 
 	Prepare func(PrepareContext) Spec
 }

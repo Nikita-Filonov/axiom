@@ -7,39 +7,42 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestAttemptFinalizeIgnoresActiveCallback(t *testing.T) {
-	completed := false
-	a := &attempt{
-		t: &testing.T{},
-		spec: Spec{Complete: func(Result) {
-			completed = true
-		}},
-	}
+func TestAttemptIgnoresActiveCallback(t *testing.T) {
+	a := &attempt{t: &testing.T{}}
+	a.recordCleanupTime()
 
-	assert.False(t, a.finalize(true))
-	assert.False(t, completed)
+	_, ready := a.claimResult()
+	assert.False(t, ready)
 }
 
-func TestAttemptFinalizeWaitsForCleanup(t *testing.T) {
+func TestAttemptWaitsForCleanup(t *testing.T) {
 	var completed []Result
 	t.Run("parent", func(parent *testing.T) {
 		var native *testing.T
-		a := &attempt{spec: Spec{
+		a := &attempt{}
+		a.spec = Spec{
 			Name:     "attempt",
 			Decision: Decision{Kind: DecisionRun},
 			Bind:     func(t *testing.T) { native = t },
-			Complete: func(result Result) { completed = append(completed, result) },
-		}}
-		a.spec.Body = func() {
-			native.Cleanup(func() {
-				assert.False(native, a.finalize(true), "cleanup is still running")
-				assert.Empty(native, completed)
-			})
+			Lifecycle: Lifecycle{
+				Body: func() {
+					native.Cleanup(func() {
+						a.completePending()
+						assert.Empty(native, completed, "cleanup is still running")
+					})
+				},
+			},
+			Observer: Observer{
+				OnComplete: func(result Result) { completed = append(completed, result) },
+			},
 		}
-		assert.False(parent, a.run(parent, true))
+
+		result, ready := a.run(parent)
+		require.True(parent, ready)
+		a.publish(completion{result: result})
 	})
 
-	require.Len(t, completed, 1, "deferred completion must still be delivered once")
+	require.Len(t, completed, 1, "parent cleanup must not repeat delivery")
 	require.NotNil(t, completed[0].Outcome)
 	assert.Equal(t, AttemptPassed, completed[0].Outcome.Status)
 	assert.False(t, completed[0].Outcome.CleanupAt.IsZero())
@@ -53,73 +56,22 @@ func TestAttemptCompletesOnceWhenRetryObserverPanics(t *testing.T) {
 		t: failed,
 		spec: Spec{
 			Decision: Decision{Kind: DecisionRun},
-			Observe:  func(e Event) { panic(e.Type) },
-			Complete: func(r Result) { completed = append(completed, r) },
+			Observer: Observer{
+				OnEvent:    func(e Event) { panic(e.Type) },
+				OnComplete: func(r Result) { completed = append(completed, r) },
+			},
 		},
 	}
 	a.callbackReturned.Store(true)
 	a.recordCleanupTime()
 
-	assert.PanicsWithValue(t, AttemptRetryScheduled, func() { a.finalize(true) })
-	assert.False(t, a.finalize(false))
+	result, ready := a.claimResult()
+	require.True(t, ready)
+	assert.PanicsWithValue(t, AttemptRetryScheduled, func() {
+		a.publish(completion{result: result, retry: true})
+	})
+
+	a.completePending()
 	require.Len(t, completed, 1)
 	assert.Equal(t, AttemptFailed, completed[0].Outcome.Status)
-}
-
-func TestAttemptShouldRetry(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		want     bool
-		result   Result
-		decision DecisionKind
-	}{
-		{
-			name: "passed",
-			result: Result{
-				Kind:    ResultCompleted,
-				Outcome: &Outcome{Status: AttemptPassed},
-			},
-			decision: DecisionRun,
-		},
-		{
-			name: "failed",
-			want: true,
-			result: Result{
-				Kind:    ResultCompleted,
-				Outcome: &Outcome{Status: AttemptFailed},
-			},
-			decision: DecisionRun,
-		},
-		{
-			name: "runtime skip",
-			result: Result{
-				Kind:    ResultCompleted,
-				Outcome: &Outcome{Status: AttemptSkipped},
-			},
-			decision: DecisionRun,
-		},
-		{
-			name: "policy skip with cleanup failure",
-			result: Result{
-				Kind:    ResultCompleted,
-				Outcome: &Outcome{Status: AttemptFailed},
-			},
-			decision: DecisionSkip,
-		},
-		{
-			name:     "excluded",
-			result:   Result{Kind: ResultExcluded},
-			decision: DecisionExclude,
-		},
-		{
-			name:     "native deselection",
-			result:   Result{Kind: ResultNotSelected},
-			decision: DecisionRun,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a := &attempt{spec: Spec{Decision: Decision{Kind: tc.decision}}}
-			assert.Equal(t, tc.want, a.shouldRetry(tc.result))
-		})
-	}
 }

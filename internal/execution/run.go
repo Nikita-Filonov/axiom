@@ -8,7 +8,7 @@ import (
 // Run schedules a logical run and preserves ordinary Go subtest names. Only
 // parallel retries need a container: parallelize it once and await its attempts.
 // Run can return while a parallel test is suspended. Final results are delivered
-// to Spec.Complete after native completion, never inferred from an early return.
+// to Observer.OnComplete after native completion or selection.
 func Run(parent *testing.T, plan Plan) {
 	r := runner{plan: plan}
 	r.run(parent)
@@ -28,7 +28,7 @@ func (r runner) run(parent *testing.T) {
 		return
 	}
 
-	r.runAttempts(parent, first, false)
+	r.runAttempts(parent, first)
 }
 
 func (r runner) needsContainer(first Spec) bool {
@@ -40,24 +40,45 @@ func (r runner) needsContainer(first Spec) bool {
 func (r runner) runContainer(parent *testing.T, first Spec) {
 	parent.Run(r.plan.Name, func(t *testing.T) {
 		t.Parallel()
-		r.runAttempts(t, first, true)
+		r.runAttempts(t, first)
 	})
 }
 
-func (r runner) runAttempts(parent *testing.T, spec Spec, sequential bool) {
+func (r runner) runAttempts(parent *testing.T, spec Spec) {
 	for number := 1; ; number++ {
-		if sequential {
-			spec.Parallel = false
+		current := r.newAttempt(spec)
+		result, ready := current.run(parent)
+		if !ready {
+			return
 		}
 
-		a := &attempt{spec: spec}
-		retry := a.run(parent, number < r.plan.MaxAttempts)
-		if !retry {
+		final := completion{
+			result: result,
+			retry:  r.shouldRetry(number, spec.Decision, result),
+		}
+		current.publish(final)
+
+		if !final.retry {
 			return
 		}
 
 		spec = r.next(number + 1)
 	}
+}
+
+func (r runner) newAttempt(spec Spec) *attempt {
+	return &attempt{
+		spec:     spec,
+		parallel: r.plan.Parallel && r.plan.MaxAttempts <= 1,
+	}
+}
+
+// A policy skip must not retry even when its reporting cleanup fails.
+func (r runner) shouldRetry(number int, decision Decision, result Result) bool {
+	return number < r.plan.MaxAttempts &&
+		decision.Kind == DecisionRun &&
+		result.Kind == ResultCompleted &&
+		result.Outcome.Status == AttemptFailed
 }
 
 func (r runner) next(number int) Spec {

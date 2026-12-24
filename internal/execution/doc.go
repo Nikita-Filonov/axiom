@@ -11,11 +11,11 @@
 // Callback exit and native completion are distinct. A test may have unfinished
 // children or cleanup after its callbacks unwind. Run observes the final native
 // status only after completion, with failure taking precedence over skip. A
-// parallel test can outlive Run; Complete receives its final result at a safe
+// parallel test can outlive Run. OnComplete receives its final result at a safe
 // parent boundary. Callers must not wait for it while holding its parent open.
 //
-// Observe receives lifecycle facts, including AttemptRetryScheduled when a
-// failed attempt will be retried. Complete is the last notification for each
+// OnEvent receives lifecycle facts, including AttemptRetryScheduled when a
+// failed attempt will be retried. OnComplete is the last notification for each
 // attempt, after confirmed native completion or selection. Fatal process
 // termination can prevent delivery. Both callbacks receive snapshots, must be
 // concurrency-safe, and must not perform test actions. The caller owns

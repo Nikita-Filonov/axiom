@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAttemptExecutePanicPrecedence(t *testing.T) {
@@ -59,29 +60,33 @@ func TestAttemptExecutePanicPrecedence(t *testing.T) {
 			a := &attempt{
 				spec: Spec{
 					Decision: Decision{Kind: DecisionRun},
-					Around: func(next func()) {
-						defer func() { order = append(order, "around exit") }()
-						next()
+					Lifecycle: Lifecycle{
+						Around: func(next func()) {
+							defer func() { order = append(order, "around exit") }()
+							next()
+						},
+						Body: func() {
+							order = append(order, "body")
+							if tc.body {
+								panic(bodyPanic)
+							}
+						},
+						After: func() {
+							order = append(order, "after")
+							if tc.after {
+								panic(afterPanic)
+							}
+						},
+						Release: func() {
+							order = append(order, "release")
+							if tc.release {
+								panic(releasePanic)
+							}
+						},
 					},
-					Body: func() {
-						order = append(order, "body")
-						if tc.body {
-							panic(bodyPanic)
-						}
+					Observer: Observer{
+						OnEvent: func(event Event) { events = append(events, event.Type) },
 					},
-					After: func() {
-						order = append(order, "after")
-						if tc.after {
-							panic(afterPanic)
-						}
-					},
-					Release: func() {
-						order = append(order, "release")
-						if tc.release {
-							panic(releasePanic)
-						}
-					},
-					Observe: func(event Event) { events = append(events, event.Type) },
 				},
 			}
 
@@ -111,31 +116,30 @@ func TestAttemptExecutePanicPrecedence(t *testing.T) {
 	}
 }
 
-func TestRunParallelRetryUsesOneContainer(t *testing.T) {
-	var names []string
-	var prepared []int
-
-	t.Run("parent", func(parent *testing.T) {
-		Run(parent, Plan{
-			Name:        "case",
-			Parallel:    true,
-			MaxAttempts: 2,
-
-			Prepare: func(ctx PrepareContext) Spec {
-				prepared = append(prepared, ctx.Number)
-
-				return Spec{
-					Name:     "attempt",
-					Parallel: true,
-					Decision: Decision{Kind: DecisionRun},
-					Bind:     func(t *testing.T) { names = append(names, t.Name()) },
-				}
+func TestAttemptRejectsRepeatedContinuation(t *testing.T) {
+	var events []Event
+	var calls int
+	spec := Spec{
+		Decision: Decision{Kind: DecisionRun},
+		Lifecycle: Lifecycle{
+			Around: func(next func()) {
+				next()
+				next()
 			},
-		})
+			Body: func() { calls++ },
+		},
+		Observer: Observer{
+			OnEvent: func(e Event) { events = append(events, e) },
+		},
+	}
 
-		assert.Empty(parent, names, "the container has not resumed")
-	})
+	native := &testing.T{}
+	a := &attempt{spec: spec}
+	a.execute(native)
 
-	assert.Equal(t, []int{1}, prepared, "a passing attempt stops retries")
-	assert.Equal(t, []string{t.Name() + "/parent/case/attempt"}, names)
+	assert.Equal(t, 1, calls)
+	assert.True(t, native.Failed())
+	require.Len(t, events, 3)
+	assert.Equal(t, AttemptPanicRecovered, events[1].Type)
+	assert.Contains(t, events[1].Message, "more than once")
 }

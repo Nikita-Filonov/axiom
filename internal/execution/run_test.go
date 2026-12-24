@@ -21,11 +21,11 @@ func TestEngineAttemptLifecycle(t *testing.T) {
 	var events []Event
 	var completed []Result
 	var native *testing.T
-	a := &attempt{
-		spec: Spec{
-			Name:     "attempt",
-			Decision: Decision{Kind: DecisionRun},
-			Bind:     func(t *testing.T) { native = t },
+	spec := Spec{
+		Name:     "attempt",
+		Decision: Decision{Kind: DecisionRun},
+		Bind:     func(t *testing.T) { native = t },
+		Lifecycle: Lifecycle{
 			Around: func(next func()) {
 				calls = append(calls, "enter")
 				defer func() { calls = append(calls, "exit") }()
@@ -36,29 +36,38 @@ func TestEngineAttemptLifecycle(t *testing.T) {
 				calls = append(calls, "body")
 				native.Cleanup(func() { calls = append(calls, "native cleanup") })
 			},
-			After:    func() { calls = append(calls, "after") },
-			Release:  func() { calls = append(calls, "release") },
-			Observe:  func(e Event) { events = append(events, e) },
-			Complete: func(r Result) { completed = append(completed, r) },
+			After:   func() { calls = append(calls, "after") },
+			Release: func() { calls = append(calls, "release") },
+		},
+		Observer: Observer{
+			OnEvent:    func(e Event) { events = append(events, e) },
+			OnComplete: func(r Result) { completed = append(completed, r) },
 		},
 	}
-	assert.False(t, a.run(t, true))
+
+	a := &attempt{spec: spec}
+	result, ready := a.run(t)
+	require.True(t, ready)
+	assert.Empty(t, completed, "the scheduler has not decided whether to retry yet")
+	a.publish(completion{result: result})
 
 	assert.Equal(t, []string{"enter", "before", "body", "after", "release", "exit", "native cleanup"}, calls)
 
 	require.Len(t, completed, 1)
-	result := completed[0]
+	assert.Equal(t, result, completed[0])
 	require.NotNil(t, result.Outcome)
 	assert.Equal(t, AttemptPassed, result.Outcome.Status)
 	assert.Equal(t, t.Name()+"/attempt", result.Outcome.TestName)
 	assert.False(t, result.Outcome.CleanupAt.Before(result.Outcome.StartedAt))
-	assert.Equal(t, AttemptStarted, events[0].Type)
-	assert.Equal(t, AttemptExecutionFinished, events[len(events)-1].Type)
+	assert.Equal(t, []Event{
+		{Type: AttemptStarted, Decision: spec.Decision},
+		{Type: AttemptExecutionFinished, Decision: spec.Decision},
+	}, events)
 
 	// Changes to the delivered result and late work cannot reopen an attempt.
 	result.Outcome.Status = AttemptFailed
 	a.emit(Event{Type: AttemptStarted})
-	assert.False(t, a.finalize(true))
+	a.completePending()
 	assert.Len(t, events, 2)
 	assert.Len(t, completed, 1)
 }
@@ -71,29 +80,29 @@ func TestEngineSelectionBranches(t *testing.T) {
 			var completed []Result
 			var native *testing.T
 			unexpected := func() { t.Error("execution callback ran") }
-			a := &attempt{
-				spec: Spec{
-					Name: "selected",
-					Decision: Decision{
-						Kind:   kind,
-						Reason: "disabled",
-					},
-					Parallel: true,
-					Bind:     func(t *testing.T) { native = t },
+			runParallelAttempt(t, Spec{
+				Name: "selected",
+				Decision: Decision{
+					Kind:   kind,
+					Reason: "disabled",
+				},
+				Bind: func(t *testing.T) { native = t },
+				Lifecycle: Lifecycle{
 					Around: func(next func()) {
 						wrapped = true
 						native.Cleanup(func() { cleaned = true })
 						next()
 					},
-					Before:   unexpected,
-					Body:     unexpected,
-					After:    unexpected,
-					Release:  unexpected,
-					Observe:  func(e Event) { events = append(events, e) },
-					Complete: func(r Result) { completed = append(completed, r) },
+					Before:  unexpected,
+					Body:    unexpected,
+					After:   unexpected,
+					Release: unexpected,
 				},
-			}
-			assert.False(t, a.run(t, true))
+				Observer: Observer{
+					OnEvent:    func(e Event) { events = append(events, e) },
+					OnComplete: func(r Result) { completed = append(completed, r) },
+				},
+			})
 
 			require.Len(t, completed, 1, "terminal policy must not suspend in Parallel")
 			result := completed[0]
@@ -121,18 +130,18 @@ func TestEngineParallelCompletion(t *testing.T) {
 	var cleaned bool
 	t.Run("parent", func(parent *testing.T) {
 		var native *testing.T
-		a := &attempt{
-			spec: Spec{
-				Name:     "parallel",
-				Decision: Decision{Kind: DecisionRun},
-				Parallel: true,
-				Bind:     func(t *testing.T) { native = t },
-				Body:     func() { native.Cleanup(func() { cleaned = true }) },
-				Observe:  func(e Event) { events = append(events, e) },
-				Complete: func(r Result) { completed = append(completed, r) },
+		runParallelAttempt(parent, Spec{
+			Name:     "parallel",
+			Decision: Decision{Kind: DecisionRun},
+			Bind:     func(t *testing.T) { native = t },
+			Lifecycle: Lifecycle{
+				Body: func() { native.Cleanup(func() { cleaned = true }) },
 			},
-		}
-		assert.False(parent, a.run(parent, true))
+			Observer: Observer{
+				OnEvent:    func(e Event) { events = append(events, e) },
+				OnComplete: func(r Result) { completed = append(completed, r) },
+			},
+		})
 		assert.False(parent, cleaned)
 		assert.Empty(parent, events, "a paused attempt has not started execution")
 		assert.Empty(parent, completed)
@@ -149,16 +158,19 @@ func TestEngineNativeParallelIsNotAnEarlyPass(t *testing.T) {
 	var completed []Result
 	t.Run("parent", func(t *testing.T) {
 		var native *testing.T
-		a := &attempt{
-			spec: Spec{
-				Name:     "direct",
-				Decision: Decision{Kind: DecisionRun},
-				Bind:     func(t *testing.T) { native = t },
-				Body:     func() { native.Parallel() },
-				Complete: func(r Result) { completed = append(completed, r) },
+		spec := Spec{
+			Name:      "direct",
+			Decision:  Decision{Kind: DecisionRun},
+			Bind:      func(t *testing.T) { native = t },
+			Lifecycle: Lifecycle{Body: func() { native.Parallel() }},
+			Observer: Observer{
+				OnComplete: func(r Result) { completed = append(completed, r) },
 			},
 		}
-		assert.False(t, a.run(t, true))
+		Run(t, Plan{
+			MaxAttempts: 2,
+			Prepare:     func(PrepareContext) Spec { return spec },
+		})
 		assert.Empty(t, completed)
 	})
 
@@ -166,35 +178,93 @@ func TestEngineNativeParallelIsNotAnEarlyPass(t *testing.T) {
 	assert.Equal(t, AttemptPassed, completed[0].Outcome.Status)
 }
 
-func TestEngineOutcomePrecedenceAndContinuationGuard(t *testing.T) {
-	failed := &testing.T{}
-	failed.Fail()
-	var result Result
-	a := &attempt{
-		t: failed,
-		spec: Spec{
-			Decision: Decision{Kind: DecisionRun},
-			Complete: func(r Result) { result = r },
-		},
-	}
-	a.callbackReturned.Store(true)
-	a.recordCleanupTime()
-	assert.False(t, a.finalize(false))
-	require.NotNil(t, result.Outcome)
-	assert.Equal(t, AttemptFailed, result.Outcome.Status)
+func TestRunParallelRetryUsesOneContainer(t *testing.T) {
+	var names []string
+	var prepared []int
 
-	var events []Event
-	a = &attempt{spec: Spec{
-		Decision: Decision{Kind: DecisionRun},
-		Around: func(next func()) {
-			next()
-			next()
+	t.Run("parent", func(parent *testing.T) {
+		Run(parent, Plan{
+			Name:        "case",
+			Parallel:    true,
+			MaxAttempts: 2,
+
+			Prepare: func(ctx PrepareContext) Spec {
+				prepared = append(prepared, ctx.Number)
+
+				return Spec{
+					Name:     "attempt",
+					Decision: Decision{Kind: DecisionRun},
+					Bind:     func(t *testing.T) { names = append(names, t.Name()) },
+				}
+			},
+		})
+
+		assert.Empty(parent, names, "the container has not resumed")
+	})
+
+	assert.Equal(t, []int{1}, prepared, "a passing attempt stops retries")
+	assert.Equal(t, []string{t.Name() + "/parent/case/attempt"}, names)
+}
+
+func TestRunnerShouldRetry(t *testing.T) {
+	r := runner{plan: Plan{MaxAttempts: 2}}
+	failed := Result{Kind: ResultCompleted, Outcome: &Outcome{Status: AttemptFailed}}
+
+	for _, tc := range []struct {
+		name     string
+		number   int
+		decision DecisionKind
+		result   Result
+		want     bool
+	}{
+		{
+			name:     "failed with attempts left",
+			number:   1,
+			decision: DecisionRun,
+			result:   failed,
+			want:     true,
 		},
-		Observe: func(e Event) { events = append(events, e) },
-	}}
-	a.execute(failed)
-	assert.Equal(t, AttemptPanicRecovered, events[len(events)-2].Type)
-	assert.Contains(t, events[len(events)-2].Message, "more than once")
+		{
+			name:     "failed on last attempt",
+			number:   2,
+			decision: DecisionRun,
+			result:   failed,
+		},
+		{
+			name:     "passed",
+			number:   1,
+			decision: DecisionRun,
+			result:   Result{Kind: ResultCompleted, Outcome: &Outcome{Status: AttemptPassed}},
+		},
+		{
+			name:     "runtime skip",
+			number:   1,
+			decision: DecisionRun,
+			result:   Result{Kind: ResultCompleted, Outcome: &Outcome{Status: AttemptSkipped}},
+		},
+		{
+			name:     "policy skip with cleanup failure",
+			number:   1,
+			decision: DecisionSkip,
+			result:   failed,
+		},
+		{
+			name:     "excluded",
+			number:   1,
+			decision: DecisionExclude,
+			result:   Result{Kind: ResultExcluded},
+		},
+		{
+			name:     "native deselection",
+			number:   1,
+			decision: DecisionRun,
+			result:   Result{Kind: ResultNotSelected},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, r.shouldRetry(tc.number, Decision{Kind: tc.decision}, tc.result))
+		})
+	}
 }
 
 func TestEnginePreparesRetriesLazily(t *testing.T) {
@@ -245,6 +315,10 @@ func TestEngineNativeOutcomes(t *testing.T) {
 			var snapshot engineProbeSnapshot
 			require.NoError(t, json.Unmarshal(data, &snapshot))
 			require.NotEmpty(t, snapshot.Results)
+			if mode == "concurrent" {
+				require.Len(t, snapshot.Results, 10, "each parallel case must complete once")
+				assert.Len(t, snapshot.Events, 20, "each case must emit start and finish")
+			}
 
 			var retries int
 			for _, event := range snapshot.Events {
@@ -343,8 +417,21 @@ func TestEngineProbe(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(os.Getenv("AXIOM_ENGINE_OUTPUT"), data, 0600))
 	})
+
+	observer := Observer{
+		OnEvent: func(e Event) {
+			mu.Lock()
+			snapshot.Events = append(snapshot.Events, e)
+			mu.Unlock()
+		},
+		OnComplete: func(r Result) {
+			mu.Lock()
+			snapshot.Results = append(snapshot.Results, r)
+			mu.Unlock()
+		},
+	}
 	if mode == "parallel-cleanup-panic" {
-		runParallelCleanupPanicProbe(t, &mu, &snapshot)
+		runParallelCleanupPanicProbe(t, observer)
 		return
 	}
 
@@ -354,44 +441,10 @@ func TestEngineProbe(t *testing.T) {
 			Name:     "other",
 			Decision: Decision{Kind: DecisionRun},
 			Bind:     func(t *testing.T) { native = t },
-			Observe: func(e Event) {
-				mu.Lock()
-				snapshot.Events = append(snapshot.Events, e)
-				mu.Unlock()
+			Lifecycle: Lifecycle{
+				Body: func() { runProbeBody(native, mode) },
 			},
-			Complete: func(r Result) {
-				mu.Lock()
-				snapshot.Results = append(snapshot.Results, r)
-				mu.Unlock()
-			},
-			Body: func() {
-				switch mode {
-				case "cleanup":
-					native.Cleanup(func() { native.Error("cleanup failure") })
-				case "cleanup-panic":
-					native.Cleanup(func() { panic("cleanup panic") })
-				case "child":
-					native.Run("child", func(t *testing.T) {
-						t.Parallel()
-						t.Error("child failure")
-					})
-				case "runtime-skip":
-					native.Skip("runtime reason")
-				case "fail-skip":
-					native.Error("failure wins")
-					native.SkipNow()
-				case "panic":
-					panic("body panic")
-				case "retry":
-					native.Error("first failure")
-				case "suspended":
-					native.Parallel()
-					native.Error("failure after the scheduler returned")
-				case "concurrent":
-					// Observer and result reads stay safe for concurrent cases.
-					native.Log("concurrent body")
-				}
-			},
+			Observer: observer,
 		}
 		if mode == "retry" && ctx.Number > 1 {
 			spec.Decision = Decision{
@@ -404,7 +457,7 @@ func TestEngineProbe(t *testing.T) {
 				Kind:   DecisionSkip,
 				Reason: "disabled",
 			}
-			spec.Around = func(next func()) {
+			spec.Lifecycle.Around = func(next func()) {
 				native.Cleanup(func() { native.Error("reporting cleanup failure") })
 				next()
 			}
@@ -413,11 +466,8 @@ func TestEngineProbe(t *testing.T) {
 	}
 
 	if mode == "concurrent" {
-		for i := range 10 {
-			spec := prepare(PrepareContext{Number: i + 1})
-			spec.Parallel = true
-			a := &attempt{spec: spec}
-			a.run(t, false)
+		for range 10 {
+			Run(t, Plan{Parallel: true, MaxAttempts: 1, Prepare: prepare})
 		}
 		return
 	}
@@ -429,52 +479,86 @@ func TestEngineProbe(t *testing.T) {
 	})
 }
 
-func runParallelCleanupPanicProbe(t *testing.T, mu *sync.Mutex, snapshot *engineProbeSnapshot) {
+func runProbeBody(native *testing.T, mode string) {
+	switch mode {
+	case "cleanup":
+		native.Cleanup(func() { native.Error("cleanup failure") })
+	case "cleanup-panic":
+		native.Cleanup(func() { panic("cleanup panic") })
+	case "child":
+		native.Run("child", func(t *testing.T) {
+			t.Parallel()
+			t.Error("child failure")
+		})
+	case "runtime-skip":
+		native.Skip("runtime reason")
+	case "fail-skip":
+		native.Error("failure wins")
+		native.SkipNow()
+	case "panic":
+		panic("body panic")
+	case "retry":
+		native.Error("first failure")
+	case "suspended":
+		native.Parallel()
+		native.Error("failure after the scheduler returned")
+	case "concurrent":
+		// Observer and result reads stay safe for concurrent cases.
+		native.Log("concurrent body")
+	}
+}
+
+func runParallelAttempt(t *testing.T, spec Spec) {
+	t.Helper()
+
+	Run(t, Plan{
+		Parallel:    true,
+		MaxAttempts: 1,
+		Prepare:     func(PrepareContext) Spec { return spec },
+	})
+}
+
+func runParallelCleanupPanicProbe(t *testing.T, observer Observer) {
 	started := make(chan struct{})
 	block := func() {
 		close(started)
 		select {}
 	}
-	complete := func(result Result) {
-		mu.Lock()
-		snapshot.Results = append(snapshot.Results, result)
-		mu.Unlock()
-	}
 
 	var runningT *testing.T
-	stillRunning := &attempt{spec: Spec{
+	runParallelAttempt(t, Spec{
 		Name:     "still-running",
-		Parallel: true,
 		Decision: Decision{Kind: DecisionRun},
 		Bind:     func(t *testing.T) { runningT = t },
-		Body: func() {
-			switch os.Getenv("AXIOM_ENGINE_PENDING") {
-			case "cleanup":
-				runningT.Cleanup(block)
-			case "child":
-				runningT.Run("child", func(child *testing.T) {
-					child.Parallel()
+		Lifecycle: Lifecycle{
+			Body: func() {
+				switch os.Getenv("AXIOM_ENGINE_PENDING") {
+				case "cleanup":
+					runningT.Cleanup(block)
+				case "child":
+					runningT.Run("child", func(child *testing.T) {
+						child.Parallel()
+						block()
+					})
+				default:
 					block()
-				})
-			default:
-				block()
-			}
+				}
+			},
 		},
-		Complete: complete,
-	}}
-	stillRunning.run(t, false)
+		Observer: observer,
+	})
 
 	var crashT *testing.T
-	crash := &attempt{spec: Spec{
+	runParallelAttempt(t, Spec{
 		Name:     "crash",
-		Parallel: true,
 		Decision: Decision{Kind: DecisionRun},
 		Bind:     func(t *testing.T) { crashT = t },
-		Body: func() {
-			<-started
-			crashT.Cleanup(func() { panic("cleanup panic") })
+		Lifecycle: Lifecycle{
+			Body: func() {
+				<-started
+				crashT.Cleanup(func() { panic("cleanup panic") })
+			},
 		},
-		Complete: complete,
-	}}
-	crash.run(t, false)
+		Observer: observer,
+	})
 }

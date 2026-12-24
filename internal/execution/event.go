@@ -14,15 +14,12 @@ const (
 	// AttemptExecutionFinished closes the executable scope, before native cleanup.
 	AttemptExecutionFinished EventType = "attempt.execution.finished"
 
-	// AttemptRetryScheduled precedes Complete for a failed attempt that will be retried.
+	// AttemptRetryScheduled precedes OnComplete for a failed attempt that will be retried.
 	AttemptRetryScheduled EventType = "attempt.retry.scheduled"
 )
 
 // Event reports an execution or scheduling fact. Decision is the submitted
 // instruction. Message describes a recovered panic.
-//
-// Observers must be concurrency-safe and must not run test actions or register
-// cleanup.
 type Event struct {
 	Type     EventType
 	Message  string

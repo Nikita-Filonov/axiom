@@ -2,36 +2,28 @@ package execution
 
 import "time"
 
+// completion pairs a native result with the scheduler's retry decision.
+type completion struct {
+	result Result
+	retry  bool
+}
+
 func (a *attempt) recordCleanupTime() {
 	a.mu.Lock()
 	a.cleanupAt = time.Now()
 	a.mu.Unlock()
 }
 
-// finalize makes the retry decision before publishing the terminal result.
-// Only the caller that observed completion can schedule the next attempt.
-func (a *attempt) finalize(canRetry bool) bool {
-	result, ready := a.captureResult()
-	if !ready {
-		return false
+// completePending delivers a late result after the retry loop has returned.
+func (a *attempt) completePending() {
+	if result, ready := a.claimResult(); ready {
+		a.publish(completion{result: result})
 	}
-
-	retry := canRetry && a.shouldRetry(result)
-	if a.spec.Complete != nil {
-		// Deliver the captured outcome even if the retry observer panics.
-		defer a.spec.Complete(result)
-	}
-
-	if retry {
-		a.dispatch(Event{Type: AttemptRetryScheduled, Decision: a.spec.Decision})
-	}
-
-	return retry
 }
 
-// captureResult claims delivery once, after t.Run or during parent cleanup.
+// claimResult claims delivery once, after t.Run or during parent cleanup.
 // Native cleanup alone is too early to observe the final status.
-func (a *attempt) captureResult() (Result, bool) {
+func (a *attempt) claimResult() (Result, bool) {
 	// A sibling cleanup panic can run parent cleanup while this callback is
 	// still active. That is process teardown, not native completion of this T.
 	if a.t != nil && !a.callbackReturned.Load() {
@@ -41,7 +33,7 @@ func (a *attempt) captureResult() (Result, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	if a.finalized {
+	if a.resultClaimed {
 		return Result{}, false
 	}
 
@@ -51,12 +43,12 @@ func (a *attempt) captureResult() (Result, bool) {
 		return Result{}, false
 	}
 
-	a.finalized = true
-	return a.observeResult(), true
+	a.resultClaimed = true
+	return a.nativeResult(), true
 }
 
-// observeResult reads native status only after completion, while mu is held.
-func (a *attempt) observeResult() Result {
+// nativeResult reads native status only after completion, while mu is held.
+func (a *attempt) nativeResult() Result {
 	switch {
 	case a.t == nil:
 		return Result{Kind: ResultNotSelected}
@@ -84,9 +76,13 @@ func (a *attempt) observeResult() Result {
 	}
 }
 
-// A policy skip must not retry even when its reporting cleanup fails.
-func (a *attempt) shouldRetry(result Result) bool {
-	return a.spec.Decision.Kind == DecisionRun &&
-		result.Kind == ResultCompleted &&
-		result.Outcome.Status == AttemptFailed
+func (a *attempt) publish(final completion) {
+	if complete := a.spec.Observer.OnComplete; complete != nil {
+		// Deliver the terminal result even if the retry observer panics.
+		defer complete(final.result)
+	}
+
+	if final.retry {
+		a.dispatch(Event{Type: AttemptRetryScheduled})
+	}
 }

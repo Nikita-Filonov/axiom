@@ -10,74 +10,57 @@ import (
 
 // attempt owns lifecycle state. The mutex protects late native completion
 // and callbacks moved to worker goroutines by wrappers. User observers are
-// always called outside it. A finalized run ignores late wrapper activity.
+// always called outside it.
 type attempt struct {
-	t    *testing.T
-	spec Spec
+	t        *testing.T
+	spec     Spec
+	parallel bool
 
 	callbackReturned atomic.Bool
 
-	mu        sync.Mutex
-	startedAt time.Time
-	cleanupAt time.Time
-	finalized bool
+	mu            sync.Mutex
+	startedAt     time.Time
+	cleanupAt     time.Time
+	resultClaimed bool
 }
 
 // attemptTeardownPanic distinguishes callback failures: body/before panics
 // become test failures, whereas after/release panics propagate.
 type attemptTeardownPanic struct{ value any }
 
-// run reports whether to start another attempt. A suspended parallel attempt
-// can only publish its result later, during parent cleanup.
-func (a *attempt) run(parent *testing.T, canRetry bool) bool {
-	parent.Cleanup(func() { a.finalize(false) })
+// run returns a result only when the native subtest has completed or Go
+// filtered it out. A suspended attempt completes during parent cleanup.
+func (a *attempt) run(parent *testing.T) (Result, bool) {
+	parent.Cleanup(a.completePending)
+	parent.Run(a.spec.Name, a.runSubtest)
 
-	parent.Run(a.spec.Name, func(t *testing.T) {
-		a.t = t
-		defer a.callbackReturned.Store(true)
+	return a.claimResult()
+}
 
-		if a.spec.Bind != nil {
-			a.spec.Bind(t)
-		}
+func (a *attempt) runSubtest(t *testing.T) {
+	a.t = t
+	defer a.callbackReturned.Store(true)
 
-		t.Cleanup(a.recordCleanupTime)
+	if a.spec.Bind != nil {
+		a.spec.Bind(t)
+	}
 
-		if a.spec.Decision.Kind == DecisionExclude {
-			t.Skip(a.spec.Decision.Reason)
-		}
+	t.Cleanup(a.recordCleanupTime)
 
-		if a.spec.Parallel && a.spec.Decision.Kind == DecisionRun {
-			t.Parallel()
-		}
+	if a.spec.Decision.Kind == DecisionExclude {
+		t.Skip(a.spec.Decision.Reason)
+	}
 
-		a.execute(t)
-	})
+	if a.parallel && a.spec.Decision.Kind == DecisionRun {
+		t.Parallel()
+	}
 
-	return a.finalize(canRetry)
+	a.execute(t)
 }
 
 func (a *attempt) execute(t *testing.T) {
-	a.mu.Lock()
-	a.startedAt = time.Now()
-	a.mu.Unlock()
-
-	a.emit(Event{Type: AttemptStarted})
-	defer func() {
-		if value := recover(); value != nil {
-			if p, ok := value.(attemptTeardownPanic); ok {
-				panic(p.value)
-			}
-
-			a.emit(Event{
-				Type:    AttemptPanicRecovered,
-				Message: fmt.Sprint(value),
-			})
-			t.Helper()
-			t.Errorf("panic in test %q: %v", a.spec.Name, value)
-		}
-
-		a.emit(Event{Type: AttemptExecutionFinished})
-	}()
+	a.start()
+	defer a.finish(t)
 
 	var called atomic.Bool
 	next := func() {
@@ -85,25 +68,39 @@ func (a *attempt) execute(t *testing.T) {
 			panic("execution: test continuation called more than once")
 		}
 
-		if a.spec.Decision.Kind == DecisionSkip {
-			t.Skip(a.spec.Decision.Reason)
-		}
-
-		defer a.teardown()
-
-		if a.spec.Before != nil {
-			a.spec.Before()
-		}
-
-		if a.spec.Body != nil {
-			a.spec.Body()
-		}
+		a.runBody(t)
 	}
 
-	if a.spec.Around == nil {
+	if a.spec.Lifecycle.Around == nil {
 		next()
-	} else {
-		a.spec.Around(next)
+		return
+	}
+
+	a.spec.Lifecycle.Around(next)
+}
+
+func (a *attempt) start() {
+	a.mu.Lock()
+	a.startedAt = time.Now()
+	a.mu.Unlock()
+
+	a.emit(Event{Type: AttemptStarted})
+}
+
+func (a *attempt) runBody(t *testing.T) {
+	if a.spec.Decision.Kind == DecisionSkip {
+		t.Skip(a.spec.Decision.Reason)
+	}
+
+	defer a.teardown()
+
+	lifecycle := a.spec.Lifecycle
+	if lifecycle.Before != nil {
+		lifecycle.Before()
+	}
+
+	if lifecycle.Body != nil {
+		lifecycle.Body()
 	}
 }
 
@@ -114,30 +111,47 @@ func (a *attempt) teardown() {
 		}
 	}()
 
-	if a.spec.Release != nil {
-		defer a.spec.Release()
+	lifecycle := a.spec.Lifecycle
+	if lifecycle.Release != nil {
+		defer lifecycle.Release()
 	}
 
-	if a.spec.After != nil {
-		a.spec.After()
+	if lifecycle.After != nil {
+		lifecycle.After()
 	}
 }
 
-func (a *attempt) emit(event Event) {
-	a.mu.Lock()
-	if a.finalized {
-		a.mu.Unlock()
-		return
+func (a *attempt) finish(t *testing.T) {
+	if value := recover(); value != nil {
+		if p, ok := value.(attemptTeardownPanic); ok {
+			panic(p.value)
+		}
+
+		a.emit(Event{
+			Type:    AttemptPanicRecovered,
+			Message: fmt.Sprint(value),
+		})
+		t.Helper()
+		t.Errorf("panic in test %q: %v", a.spec.Name, value)
 	}
 
-	event.Decision = a.spec.Decision
+	a.emit(Event{Type: AttemptExecutionFinished})
+}
+
+// Once the result is claimed, only publish may send the retry event.
+func (a *attempt) emit(event Event) {
+	a.mu.Lock()
+	claimed := a.resultClaimed
 	a.mu.Unlock()
 
-	a.dispatch(event)
+	if !claimed {
+		a.dispatch(event)
+	}
 }
 
 func (a *attempt) dispatch(event Event) {
-	if a.spec.Observe != nil {
-		a.spec.Observe(event)
+	if observe := a.spec.Observer.OnEvent; observe != nil {
+		event.Decision = a.spec.Decision
+		observe(event)
 	}
 }
