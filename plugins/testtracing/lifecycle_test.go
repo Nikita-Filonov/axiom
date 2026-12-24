@@ -19,15 +19,16 @@ func TestPlugin_RunnerAndCaseInstallation(t *testing.T) {
 	for _, parallel := range []bool{false, true} {
 		t.Run(fmt.Sprintf("parallel=%t", parallel), func(t *testing.T) {
 			trace := testtracing.NewTrace()
+			plugin := testtracing.Plugin(testtracing.WithTrace(trace))
 			t.Run("suite", func(t *testing.T) {
-				runner := axiom.NewRunner(axiom.WithRunnerPlugins(testtracing.Plugin(trace)))
+				runner := axiom.NewRunner(axiom.WithRunnerPlugins(plugin))
 				if parallel {
 					runner.Parallel = axiom.NewParallel(axiom.WithParallelEnabled())
 				}
 				for i := range 8 {
 					runner.RunCase(t, axiom.NewCase(
 						axiom.WithCaseName(fmt.Sprintf("case-%d", i)),
-						axiom.WithCasePlugins(testtracing.Plugin(trace)),
+						axiom.WithCasePlugins(plugin),
 					), func(cfg *axiom.Config) {
 						event := axiom.Event{Type: axiom.EventTypeLog, Message: "body"}
 						cfg.Event(event)
@@ -61,8 +62,9 @@ func TestPlugin_PolicySkipRecordedOnce(t *testing.T) {
 	for _, parallel := range []bool{false, true} {
 		t.Run(fmt.Sprintf("parallel=%t", parallel), func(t *testing.T) {
 			trace := testtracing.NewTrace()
+			plugin := testtracing.Plugin(testtracing.WithTrace(trace))
 			runner := axiom.NewRunner(
-				axiom.WithRunnerPlugins(testtracing.Plugin(trace)),
+				axiom.WithRunnerPlugins(plugin),
 				axiom.WithRunnerRetry(axiom.WithRetryTimes(2)),
 			)
 			if parallel {
@@ -70,7 +72,7 @@ func TestPlugin_PolicySkipRecordedOnce(t *testing.T) {
 			}
 			runner.RunCase(t, axiom.NewCase(
 				axiom.WithCaseName("skipped"),
-				axiom.WithCasePlugins(testtracing.Plugin(trace)),
+				axiom.WithCasePlugins(plugin),
 				axiom.WithCaseSkip(axiom.SkipBecause("disabled")),
 			), func(cfg *axiom.Config) { assert.Fail(cfg.T(), "skipped body ran") })
 			records := trace.Snapshot()
@@ -78,6 +80,10 @@ func TestPlugin_PolicySkipRecordedOnce(t *testing.T) {
 			require.Len(t, records[0].Events, 1)
 			assert.Equal(t, axiom.EventTypeCaseSkip, records[0].Events[0].Type)
 			assert.Equal(t, "disabled", records[0].Events[0].Message)
+			trees := trace.Trees()
+			require.Len(t, trees, 1)
+			assert.Equal(t, axiom.AttemptSkipped, trees[0].Status)
+			assert.Equal(t, []testtracing.Node{{Kind: "case.skip", Message: "disabled"}}, trees[0].Children)
 		})
 	}
 }
@@ -87,7 +93,8 @@ func TestPlugin_RetryAttemptsRemainSeparate(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			exe, err := os.Executable()
 			require.NoError(t, err)
-			path := filepath.Join(t.TempDir(), "events.json")
+			dir := t.TempDir()
+			path := filepath.Join(dir, "events.json")
 			cmd := exec.Command(exe, "-test.run=^TestPluginRetryProbe$")
 			cmd.Env = append(os.Environ(), "AXIOM_TRACING_RETRY="+mode, "AXIOM_TRACING_PATH="+path)
 			output, err := cmd.CombinedOutput()
@@ -107,6 +114,26 @@ func TestPlugin_RetryAttemptsRemainSeparate(t *testing.T) {
 				assert.Equal(t, strconv.Itoa(i+1), events[1].Message)
 				assert.Equal(t, axiom.EventTypeCaseFinish, events[2].Type)
 			}
+
+			files, err := filepath.Glob(filepath.Join(dir, "run-*.json"))
+			require.NoError(t, err)
+			require.Len(t, files, 2)
+			var runID string
+			for i, file := range files {
+				data, err := os.ReadFile(file)
+				require.NoError(t, err)
+				var tree testtracing.Tree
+				require.NoError(t, json.Unmarshal(data, &tree))
+				assert.Equal(t, i+1, tree.Attempt)
+				if i == 0 {
+					runID = tree.RunID
+					assert.NotEmpty(t, runID)
+					assert.Equal(t, axiom.AttemptFailed, tree.Status)
+				} else {
+					assert.Equal(t, runID, tree.RunID)
+					assert.Equal(t, axiom.AttemptPassed, tree.Status)
+				}
+			}
 		})
 	}
 }
@@ -117,6 +144,10 @@ func TestPluginRetryProbe(t *testing.T) {
 		return
 	}
 	trace := testtracing.NewTrace()
+	plugin := testtracing.Plugin(
+		testtracing.WithTrace(trace),
+		testtracing.WithOutputDir(filepath.Dir(os.Getenv("AXIOM_TRACING_PATH"))),
+	)
 	t.Cleanup(func() {
 		var events [][]axiom.Event
 		for _, record := range trace.Snapshot() {
@@ -127,7 +158,7 @@ func TestPluginRetryProbe(t *testing.T) {
 		require.NoError(t, os.WriteFile(os.Getenv("AXIOM_TRACING_PATH"), data, 0600))
 	})
 	runner := axiom.NewRunner(
-		axiom.WithRunnerPlugins(testtracing.Plugin(trace)),
+		axiom.WithRunnerPlugins(plugin),
 		axiom.WithRunnerRetry(axiom.WithRetryTimes(2)),
 	)
 	if mode == "parallel" {
@@ -135,11 +166,12 @@ func TestPluginRetryProbe(t *testing.T) {
 	}
 	runner.RunCase(t, axiom.NewCase(
 		axiom.WithCaseName("retried"),
-		axiom.WithCasePlugins(testtracing.Plugin(trace)),
+		axiom.WithCasePlugins(plugin),
 	), func(cfg *axiom.Config) {
 		cfg.Event(axiom.Event{Type: axiom.EventTypeLog, Message: strconv.Itoa(cfg.Attempt.Number)})
 		if cfg.Attempt.Number == 1 {
-			assert.Fail(cfg.T(), "intentional first attempt failure")
+			// The exported outcome must include failures after case.finish.
+			cfg.T().Cleanup(func() { assert.Fail(cfg.T(), "intentional cleanup failure") })
 		}
 	})
 }

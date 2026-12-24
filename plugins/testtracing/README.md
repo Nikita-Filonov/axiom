@@ -1,6 +1,7 @@
 # 📘 Tracing Plugin (`testtracing`)
 
-`testtracing` collects raw [runtime events](../../docs/events) in memory and groups them by attempt.
+`testtracing` collects [runtime events](../../docs/events) and builds an execution tree for each attempt.
+Inspect the raw events, print a tree in the terminal or save it as JSON.
 
 ---
 
@@ -11,17 +12,19 @@
 - [Example](#example)
 - [Configuration](#configuration)
 - [Lifecycle](#lifecycle)
+- [Documentation](#documentation)
 
 ---
 
 ## Overview
 
-- **Default** — `NewTrace()` starts with no records.
-- **Runner** — install `Plugin(trace)` with `WithRunnerPlugins` to collect events across cases.
+- **Default** — tracing is off. Choose a collector, terminal output, JSON files or any combination.
+- **Runner** — install the plugin with `WithRunnerPlugins` to trace every case on the runner.
 - **Case** — use `WithCasePlugins` to trace one case.
-- **Config** — the first event on a config opens a `TraceRecord` with its own case and metadata.
+- **Config** — each attempt keeps its own events. Use `WithTrace` to retain them after completion.
 
-> Events stay in emission order. Use [teststats](../teststats) for calculated outcomes and retry statistics.
+> **Parallel cases have independent trees.** Run steps synchronously inside each attempt.
+> Overlapping steps on the same config can look like nested calls.
 
 ---
 
@@ -30,40 +33,45 @@
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testtracing@v0.24.0
+go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testtracing@v0.26.0
 ```
 
 ---
 
 ## Example
 
-The case runs one step and logs a message. Save the example as `tracing_test.go`
-and run `go test -v -count=1 tracing_test.go`.
+Save this test as `tracing_test.go` and run `go test -v -count=1 tracing_test.go`.
+The plugin prints the tree and writes a JSON file under `test-trees/`.
 
 ```go
 package example_test
 
 import (
-	"fmt"
+	"os"
 	"testing"
 
 	"github.com/Nikita-Filonov/axiom"
 	"github.com/Nikita-Filonov/axiom/plugins/testtracing"
 )
 
-func TestTracingExample(t *testing.T) {
+func TestRegistration(t *testing.T) {
 
 	// -------------------------------------------------------------------------
 	// Runner-level defaults
 	// -------------------------------------------------------------------------
 
-	trace := testtracing.NewTrace()
 	runner := axiom.NewRunner(
-		axiom.WithRunnerPlugins(testtracing.Plugin(trace)),
+		axiom.WithRunnerPlugins(
+			testtracing.Plugin(
+				testtracing.WithPrettyPrint(os.Stdout),
+				testtracing.WithOutputDir("test-trees"),
+			),
+		),
 	)
 
 	c := axiom.NewCase(
-		axiom.WithCaseName("tracing example"),
+		axiom.WithCaseID("AUTH-1"),
+		axiom.WithCaseName("User registration"),
 	)
 
 	// -------------------------------------------------------------------------
@@ -71,66 +79,62 @@ func TestTracingExample(t *testing.T) {
 	// -------------------------------------------------------------------------
 
 	runner.RunCase(t, c, func(cfg *axiom.Config) {
-		cfg.Step("do work", func() {})
-		cfg.Log(axiom.NewInfoLog("done"))
+		cfg.Step("Create user", func() {
+			cfg.Step("Send request", func() {
+				cfg.Log(axiom.NewInfoLog("POST /users"))
+			})
+			cfg.Artefact(axiom.NewTextArtefact("Response", "201 Created"))
+		})
 	})
-
-	// -------------------------------------------------------------------------
-	// Recorded events
-	// -------------------------------------------------------------------------
-
-	for _, record := range trace.Snapshot() {
-		// Case and metadata belong to the record, shared by all its events.
-		fmt.Println(record.Case.Name)
-		for _, event := range record.Events {
-			fmt.Println(event.Type)
-		}
-	}
 }
 ```
 
 **Expected result**
 
-The log follows the completed step in the same record.
+Durations vary by run. Each operation appears once, with its facts and nested steps below it.
 
 ```text
-tracing example
-case.start
-step.start
-step.finish
-log
-case.finish
+PASSED  AUTH-1  User registration  ·  attempt #1  ·  123µs
+└── step Create user  (88µs)
+    ├── step Send request  (24µs)
+    │   └── log info — POST /users
+    └── artefact text — Response
 ```
 
 ---
 
 ## Configuration
 
-Create the trace before execution. A nil `*Trace` or `*axiom.Config` panics.
-A shared trace supports concurrent collection and snapshots.
+| Option                 | Behavior                                                      |
+|------------------------|---------------------------------------------------------------|
+| `WithTrace(trace)`     | Keep the full history for queries and manual export.          |
+| `WithPrettyPrint(w)`   | Print each completed attempt to the supplied writer.          |
+| `WithOutputDir(dir)`   | Save a separate JSON file for each completed attempt.         |
+| `WithFailureOnly()`    | Limit automatic printing and files to failed attempts.        |
+| `WithErrorHandler(fn)` | Handle automatic output errors. The default uses `log.Print`. |
+
+A nil option, config, trace, writer or handler panics. Empty and whitespace-only paths also panic.
+The last option for a setting wins. With no collector or output, `Plugin()` installs no callbacks.
 
 ### Repeated installation
 
-| Registration                                | Result                                            |
-|---------------------------------------------|---------------------------------------------------|
-| Same trace on the runner and the case       | One event sink and one test wrapper per config.   |
-| Two traces on one config                    | Both collectors receive the events independently. |
-| Same trace on different configs             | Separate records for parallel cases and retries.  |
-| Same trace reinstalled on a finished config | The closed sink stays closed.                     |
-
-Earlier versions could record the same stream twice. Use separate traces when you need two copies.
+The first installation for the same trace on a config wins, including its output settings.
+With automatic output alone, reuse the same plugin to [avoid duplicate output](docs/LIFECYCLE.md#registration-and-cleanup).
 
 ---
 
 ## Lifecycle
 
-The plugin subscribes to the config's runtime event sink. The test wrapper registers
-`sink.Close` with `testing.T.Cleanup`. The sink ignores events after it closes.
+- A retry gets a new tree with the same `RunID` and a new attempt number.
+- Automatic output runs once Axiom delivers the final attempt, including native cleanup.
+- Use [teststats](../teststats) for aggregate outcomes and retry statistics.
 
-### What the plugin does
+---
 
-- Copy `Case` and `Meta` into the record on its first event.
-- Append each event as emitted, including repeated events from the test.
-- Return copies from `trace.Snapshot()`. Use `Type`, `Name` and `Message` to filter, aggregate or export events.
+## Documentation
 
-The trace stores raw events without inferring a final status or counting attempts.
+- [Usage](docs/USAGE.md) — choose destinations, query snapshots and combine options.
+- [Execution trees](docs/TREES.md) — nesting, repeated names, panics and incomplete steps.
+- [Output](docs/OUTPUT.md) — pretty printing, JSON, manual exports and write errors.
+- [Lifecycle](docs/LIFECYCLE.md) — registration, cleanup, retries and parallel cases.
+- [Runnable example](example_test.go) — export and decode trees in Go.

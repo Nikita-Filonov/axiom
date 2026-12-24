@@ -2,41 +2,27 @@ package testtracing
 
 import "github.com/Nikita-Filonov/axiom"
 
-// Plugin records raw config-scoped events in trace. Installing it more than
-// once for the same Trace and Config, including on both Runner and Case,
-// registers one collector. Different traces collect independently; different
-// Config values, including retry attempts, get separate records.
-// A nil Trace or Config panics. Repeated events are preserved as emitted.
-func Plugin(trace *Trace) axiom.Plugin {
-	if trace == nil {
-		panic("testtracing: nil trace")
-	}
+// Plugin records each attempt and publishes output at native completion.
+// The first installation of a shared Trace on a Config selects its outputs.
+// Without a Trace, each Plugin call owns its outputs and releases completed
+// records. With no destinations, Plugin installs no callbacks.
+// A nil option or Config panics.
+func Plugin(options ...ConfigOption) axiom.Plugin {
+	settings := newConfig(options...)
+	output := newOutputWriter(settings)
+
 	return func(cfg *axiom.Config) {
 		if cfg == nil {
 			panic("testtracing: nil config")
 		}
-		if !markInstalled(cfg, trace) {
+		if !markInstalled(cfg, settings.Trace, output) {
 			return
 		}
-		sink := newActiveSink(trace, cfg)
 
-		cfg.Runtime.EmitEventSink(func(event axiom.Event) { sink.Append(event) })
+		current := newRecorder(cfg, settings.Trace, output)
 
-		cfg.Runtime.EmitTestWrap(func(next axiom.TestAction) axiom.TestAction {
-			return func(c *axiom.Config) {
-				registerSinkCleanup(c, sink)
-				next(c)
-			}
-		})
+		cfg.Runtime.EmitEventSink(current.observe)
+		cfg.Runtime.EmitAttemptSink(current.complete)
+		cfg.Runtime.EmitTestWrap(current.wrap)
 	}
-}
-
-func registerSinkCleanup(cfg *axiom.Config, sink *activeSink) {
-	t := cfg.T()
-	if t == nil {
-		return
-	}
-
-	// Runtime sinks are append-only, so cleanup disables this collector after the attempt.
-	t.Cleanup(sink.Close)
 }
