@@ -81,7 +81,7 @@ func T(cfg *axiom.Config, options ...TOption) *TestingT {
 		option(&opts)
 	}
 
-	state := axiom.MustContextValue[*allureContextState](&cfg.Context, contextStateKey)
+	state := axiom.MustContextValue[*attempt](&cfg.Context, contextStateKey)
 	current := func() allureReporter {
 		if ctx := state.current.Load(); ctx != nil {
 			return ctx

@@ -111,6 +111,7 @@ Keep both checks inside the step so a failure reaches the correct Allure context
 ## Stack traces
 
 Pass stack options to `testallure.T`. They apply to that adapter only.
+The plugin's [`WithoutAttachments()`](CONFIGURATION.md#attachments) setting applies only to Axiom artefacts.
 
 | Option                          | Default      | Effect                                                        |
 |---------------------------------|--------------|---------------------------------------------------------------|

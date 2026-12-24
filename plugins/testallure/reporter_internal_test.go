@@ -272,7 +272,7 @@ func TestTOptions(t *testing.T) {
 
 func TestT_AppliesOptionsAndWrapsConfigT(t *testing.T) {
 	cfg := &axiom.Config{SubT: t}
-	cfg.Context.SetData(contextStateKey, &allureContextState{})
+	Plugin()(cfg)
 
 	adapter := T(cfg,
 		WithInlineStack(false),
@@ -288,12 +288,19 @@ func TestT_AppliesOptionsAndWrapsConfigT(t *testing.T) {
 	require.Nil(t, adapter.current())
 }
 
+func TestT_StackAttachmentsAreIndependentOfArtefacts(t *testing.T) {
+	cfg := &axiom.Config{SubT: t}
+	Plugin(WithoutAttachments())(cfg)
+
+	require.True(t, T(cfg).opts.attachStack)
+	require.False(t, T(cfg, WithStackAttachment(false)).opts.attachStack)
+}
+
 func TestT_ResolvesActiveAllureContext(t *testing.T) {
 	active := new(allure.Context)
-	state := &allureContextState{}
-	state.current.Store(active)
 	cfg := &axiom.Config{SubT: t}
-	cfg.Context.SetData(contextStateKey, state)
+	state := installAttempt(cfg, newConfig())
+	state.current.Store(active)
 
 	adapter := T(cfg)
 	require.Same(t, active, adapter.current())

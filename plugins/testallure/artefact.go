@@ -1,9 +1,6 @@
 package testallure
 
-import (
-	"github.com/Nikita-Filonov/axiom"
-	allure "github.com/allure-framework/allure-go/commons/gotest"
-)
+import "github.com/Nikita-Filonov/axiom"
 
 const (
 	contentTypeBytes = "application/octet-stream"
@@ -11,9 +8,9 @@ const (
 	contentTypeText  = "text/plain"
 )
 
-func handleArtefact(ctx *allure.Context, cfg *axiom.Config, a axiom.Artefact) {
+func (a *attempt) handleArtefact(artefact axiom.Artefact) {
 	var contentType string
-	switch a.Type {
+	switch artefact.Type {
 	case axiom.ArtefactTypeBytes:
 		contentType = contentTypeBytes
 	case axiom.ArtefactTypeJSON:
@@ -24,15 +21,14 @@ func handleArtefact(ctx *allure.Context, cfg *axiom.Config, a axiom.Artefact) {
 		return
 	}
 
+	ctx := a.current.Load()
 	if ctx == nil {
-		if cfg != nil {
-			cfg.Log(axiom.Log{
-				Level: axiom.LogLevelWarning,
-				Text:  "failed to add allure attachment: no active allure test context",
-			})
-		}
+		a.cfg.Log(axiom.Log{
+			Level: axiom.LogLevelWarning,
+			Text:  "failed to add allure attachment: no active allure test context",
+		})
 		return
 	}
 
-	ctx.Attachment(a.Name, a.Data, contentType)
+	ctx.Attachment(artefact.Name, artefact.Data, contentType)
 }

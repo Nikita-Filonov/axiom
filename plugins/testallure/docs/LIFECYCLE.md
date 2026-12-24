@@ -35,9 +35,13 @@ Write Allure result
 Native cleanup on the attempt's *testing.T
 ```
 
-`cfg.Setup`, `cfg.Step` and `cfg.Teardown` run immediately. Each opens a regular Allure step.
-When a nested step ends, the parent becomes active again. The `commons/gotest` integration
-has no separate before/after fixture entries.
+`cfg.Setup`, `cfg.Step` and `cfg.Teardown` run immediately. By default, each opens a regular
+Allure step. When a nested step ends, the parent becomes active again. The `commons/gotest`
+integration has no separate before/after fixture entries.
+
+With [`WithoutSetupSteps()` or `WithoutTeardownSteps()`](CONFIGURATION.md#plugin-options),
+the action still runs in the enclosing step or test. Nested `cfg.Step` calls and attachments
+appear directly under that parent.
 
 ---
 

@@ -33,7 +33,7 @@
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testallure@v0.47.0
+go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testallure@v0.49.0
 ```
 
 ---
@@ -42,6 +42,7 @@ go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/p
 
 The login case attaches a simulated response to the step that checks it.
 Save the example as `login_test.go` and run `go test -count=1 login_test.go`.
+The [runnable example](example_test.go) hides setup steps and inspects a step attachment in memory.
 
 ```go
 package example_test
@@ -115,10 +116,20 @@ user can log in  [passed]
 
 ## Configuration
 
-Set `ALLURE_RESULTS_DIR` to change the output directory. Pass shared Allure options to
-`testallure.Plugin(...)` and describe individual cases with [metadata](../../docs/meta).
+Set `ALLURE_RESULTS_DIR` to change the output directory. Pass [reporting options](docs/CONFIGURATION.md#plugin-options)
+to `testallure.Plugin(...)` and describe individual cases with [metadata](../../docs/meta).
+
+| Option                       | Behavior                                                  |
+|------------------------------|-----------------------------------------------------------|
+| `WithAllureOptions(opts...)` | Append native Allure options after the automatic mapping. |
+| `WithoutSetupSteps()`        | Run setup actions without opening Allure steps.           |
+| `WithoutTeardownSteps()`     | Run teardown actions without opening Allure steps.        |
+| `WithoutAttachments()`       | Stop forwarding `cfg.Artefact` to Allure.                 |
+| `WithoutMetadata()`          | Skip automatic mapping of `Case` and `Meta` fields.       |
 
 ### What the plugin does
+
+By default, `testallure.Plugin()` reports all of the following.
 
 | Axiom input                     | Allure output                               |
 |---------------------------------|---------------------------------------------|

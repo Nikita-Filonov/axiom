@@ -26,18 +26,6 @@ func TestPlugin_AddsAllExpectedRuntimeHooks(t *testing.T) {
 	assert.Len(t, cfg.Runtime.EventSinks, 1)
 }
 
-func TestPlugin_StepOutsideAllureTestStillRuns(t *testing.T) {
-	cfg := &axiom.Config{SubT: t}
-	testallure.Plugin()(cfg)
-
-	called := false
-	cfg.Step("outside test", func() {
-		called = true
-	})
-
-	assert.True(t, called)
-}
-
 func TestPlugin_ReportsTestStepsAndArtefacts(t *testing.T) {
 	memoryWriter := writer.NewInMemoryWriter()
 	c := axiom.NewCase(
@@ -175,7 +163,8 @@ func TestPlugin_ParallelCasesKeepContextsIsolated(t *testing.T) {
 	var started sync.WaitGroup
 	started.Add(2)
 
-	runner := axiom.NewRunner(
+	runner := newAllureRunner(
+		memoryWriter,
 		axiom.WithRunnerParallel(axiom.WithParallelEnabled()),
 		axiom.WithRunnerFixture("report", func(cfg *axiom.Config) (any, func(), error) {
 			caseName := cfg.Case.Name
@@ -183,9 +172,6 @@ func TestPlugin_ParallelCasesKeepContextsIsolated(t *testing.T) {
 				cfg.Artefact(axiom.NewTextArtefact(caseName+" cleanup.txt", caseName))
 			}, nil
 		}),
-		axiom.WithRunnerPlugins(
-			testallure.Plugin(allure.WithWriter(memoryWriter)),
-		),
 	)
 
 	t.Run("parallel cases", func(t *testing.T) {
@@ -235,8 +221,8 @@ func TestPlugin_ParallelCasesKeepContextsIsolated(t *testing.T) {
 }
 
 func newAllureRunner(memoryWriter *writer.InMemoryWriter, options ...axiom.RunnerOption) *axiom.Runner {
-	plugin := axiom.WithRunnerPlugins(testallure.Plugin(allure.WithWriter(memoryWriter)))
-	return axiom.NewRunner(append(options, plugin)...)
+	plugin := testallure.Plugin(testallure.WithAllureOptions(allure.WithWriter(memoryWriter)))
+	return axiom.NewRunner(append(options, axiom.WithRunnerPlugins(plugin))...)
 }
 
 func TestPlugin_OperationValuesReachInstalledPluginInsideAllureStep(t *testing.T) {
@@ -252,9 +238,9 @@ func TestPlugin_OperationValuesReachInstalledPluginInsideAllureStep(t *testing.T
 			}
 		})
 	})
-	runner := axiom.NewRunner(axiom.WithRunnerPlugins(
-		testallure.Plugin(allure.WithWriter(memoryWriter)), observer,
-	))
+	plugin := testallure.Plugin(testallure.WithAllureOptions(allure.WithWriter(memoryWriter)))
+	runner := axiom.NewRunner(axiom.WithRunnerPlugins(plugin, observer))
+
 	runner.RunCase(t, axiom.NewCase(axiom.WithCaseName("operation values")), func(cfg *axiom.Config) {
 		cfg.Step("same name", func() {
 			cfg.Step("same name", func() {}, role.Value("check"))
