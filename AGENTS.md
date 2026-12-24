@@ -37,6 +37,7 @@ If there is no precedent, choose the simplest design that solves the current pro
 
 - Match sibling APIs. For example, `WithRunnerFixturePolicy` and `WithCaseFixturePolicy` both accept
   `FixturePolicyOption`. A caller can move a setting between scopes without learning a second syntax.
+- Avoid shadowing type names with local variables. Name the variable by its role, as in `current := &recorder{}`.
 - Keep a concept's types, options and behavior together. Give an independent policy its own file and
   matching tests, as in [cleanup_policy.go](cleanup_policy.go) and [cleanup_policy_test.go](cleanup_policy_test.go).
   Use a small named type when several values describe one result.
@@ -52,15 +53,19 @@ Use only the components the plugin needs.
 
 - **Configuration** — keep `Config`, `type ConfigOption func(*Config)`, `WithXxx` options, defaults and
   validation in `config.go`. Use `newConfig(options ...ConfigOption) Config`. Export `NewConfig` when
-  callers also use the configuration independently. Apply options in order. The last value for a setting wins.
-  Keep third-party option types when forwarding them directly, as in [testallure](plugins/testallure).
+  callers also use the configuration independently. Apply options in order. The last value wins for a
+  single setting. Repeatable options append values in call order.
+  Pass required dependencies directly, as in [testexplain](plugins/testexplain).
+  When a plugin also accepts third-party options, group them as in
+  [testallure.WithAllureOptions](plugins/testallure/config.go).
 - **Registration** — in `plugin.go`, build `settings` and shared dependencies once per
   `Plugin(options ...ConfigOption)` call. Register callbacks on each `cfg *axiom.Config`.
   Installation runs during planning and on each attempt. Start external work in the owning callback.
 - **Identity** — keep local keys and duplicate registration checks in `installation.go`.
   Document and test which settings apply when a runner and case install the same plugin.
-- **Recording** — isolate each attempt in `recorder.go`. Let the collector own shared storage and
-  synchronize access. Run user callbacks and output outside collector locks.
+- **Recording** — use `recorder.go` when a plugin tracks a record across an attempt's lifecycle.
+  Keep attempt state isolated. Let the collector own shared storage and synchronize access.
+  Run user callbacks and output outside collector locks.
 - **Output** — coordinate automatic output in `output.go`. Keep file operations in `file.go` and
   format-specific code in files such as `json.go` and `text.go`.
 - **Tests** — pair components with matching `*_test.go` files. Use `lifecycle_test.go` for interactions
@@ -96,8 +101,10 @@ terminology, examples and caveats. Keep edits local unless a wider restructuring
 
 - Follow [testallure](plugins/testallure) in `plugins/<module>/README.md`, including the title format.
   Use `Overview` → `Installation` → `Example` → `Configuration` → `Lifecycle`.
-- Pin compatible core and module versions in one `go get` command. Show how to run the example and
-  where to find its output. Register plugins with `WithRunnerPlugins` or `WithCasePlugins` and runner
+- In `Installation`, pin compatible core and module versions in one `go get` command.
+  Check both pins against the release tags. Put run instructions and expected output in `Example`.
+  Keep release history, breaking changes and migration steps in [CHANGELOG.md](CHANGELOG.md).
+- Register plugins with `WithRunnerPlugins` or `WithCasePlugins` and runner
   resources such as [testenv](plugins/testenv) and [testflags](plugins/testflags) with `WithRunnerResources`.
 - Keep small modules on one page. For longer walkthroughs, use `plugins/<module>/docs/TOPIC.md`.
   Keep the basic example in the README and link to each guide under a final `Documentation` section,
