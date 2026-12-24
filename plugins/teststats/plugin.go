@@ -13,8 +13,12 @@ func Plugin(options ...ConfigOption) axiom.Plugin {
 	output := newOutputWriter(settings.OutputDir, settings.ErrorHandler)
 
 	return func(cfg *axiom.Config) {
-		r := installRecorder(cfg)
-		r.addCollector(settings.Stats)
-		r.addOutput(output)
+		current, installed := installRecorder(cfg)
+		current.addCollector(settings.Stats)
+		current.addOutput(output)
+
+		if installed {
+			cfg.Runtime.EmitEventSink(current.observe)
+		}
 	}
 }

@@ -28,7 +28,7 @@ case.start / case.skip
     ├── attempt-1.json: finished, revision 2
     │   Stats now contains the attempt
     │
-    └── terminal Attempt
+    └── parent test cleanup
         attempt-1.json: finalized, revision 3
         Stats and JSON receive any late failure correction
 ```
@@ -39,7 +39,7 @@ After each attempt write, the plugin rebuilds `run.json` from the saved attempts
 |-------------|-----------------------------------------------------------------------|
 | `running`   | Start and metadata only, without an outcome or finish time            |
 | `finished`  | Outcome and duration after the plugin's attempt cleanup               |
-| `finalized` | Outcome confirmed by the terminal attempt sink. No further revisions. |
+| `finalized` | Outcome confirmed during parent cleanup. No further revisions.        |
 
 The attempt cleanup runs after cleanups registered later. A cleanup registered earlier by another plugin runs
 after it. Go can also mark cleanup panics and data races failed after attempt cleanups have run.
@@ -51,11 +51,11 @@ When an earlier-registered cleanup fails, the same file can change from passed t
 | Snapshot of the same file   | `state`   | `status` | `revision` |
 |-----------------------------|-----------|----------|------------|
 | After attempt cleanup       | finished  | passed   | 2          |
-| After terminal confirmation | finalized | failed   | 3          |
+| During parent cleanup       | finalized | failed   | 3          |
 
-Sequential execution delivers the terminal Attempt after the attempt's `t.Run` completes. A parallel result may wait
-for a safe parent boundary. For a bare Config driven manually through raw events, there is no terminal engine result.
-The file remains `finished`. Runner resource cleanup is outside every attempt and does not affect its status or duration.
+After a sequential `RunCase`, the attempt is already in `Stats`. Parallel cases may still be running.
+The plugin finalizes both during parent cleanup. Without a separate parent test, the file stays
+`finished`. Runner resource cleanup is outside every attempt and does not affect its status or duration.
 
 ---
 
@@ -66,7 +66,7 @@ When earlier writes succeed, interrupted processes leave the following snapshots
 | Interruption                                           | Files left on disk                                            |
 |--------------------------------------------------------|---------------------------------------------------------------|
 | Timeout or process kill during attempt 2               | Attempt 1's saved snapshot. Attempt 2 still `running`         |
-| Exit before terminal confirmation                      | Completed attempts can remain `finished`                      |
+| Exit before parent cleanup                             | Completed attempts can remain `finished`                      |
 | Exit after writing an attempt, before updating the run | New attempt file with missing or older `run.json`             |
 | Crash during a temporary-file write                    | Previous destination, if any, and possibly `.teststats-*.tmp` |
 

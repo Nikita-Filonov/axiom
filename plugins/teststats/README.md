@@ -31,24 +31,17 @@
 
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
-### Install
-
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/teststats@v0.41.0
+go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/teststats@v0.42.0
 ```
-
-### Local checkout
-
-See [local development](docs/CONFIGURATION.md#local-development) to run the module from this repository.
 
 ---
 
 ## Example
 
-### Connect the plugin
-
 The login case writes JSON and reads the same result from memory. Save the example as
 `stats_test.go` and run `go test -v -count=1 stats_test.go`.
+The [runnable example](example_test.go) also loads the saved results after parent cleanup.
 
 ```go
 package example_test
@@ -119,8 +112,7 @@ runs: 1 attempts: 1
 | `WithOutputDir(dir)`        | Save incremental JSON snapshots. Use a fresh directory for each launch.     |
 | `WithErrorHandler(handler)` | Handle output errors. The default logs them to stderr.                      |
 
-All three options are independent. For a migration from the positional API, replace
-`teststats.Plugin(stats)` with `teststats.Plugin(teststats.WithStats(stats))`.
+All three options are independent. Combine `WithStats` and `WithOutputDir` to query results and save JSON.
 
 ---
 
@@ -128,7 +120,7 @@ All three options are independent. For a migration from the positional API, repl
 
 - At the start of an attempt, JSON records `running`. Filter exclusions produce no result.
 - During cleanup, the collector receives an outcome and JSON records `finished`.
-- Axiom's terminal result confirms the outcome or corrects a late failure. JSON records `finalized`.
+- During parent cleanup, the plugin checks for late failures and marks the JSON record `finalized`.
 
 Read parallel results [during parent cleanup](docs/STATISTICS.md#complete-example).
 Use `teststats.Load` after all writers exit and check `result.Incomplete()`.

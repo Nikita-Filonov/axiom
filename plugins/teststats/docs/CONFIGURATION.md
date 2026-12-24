@@ -12,7 +12,6 @@ Choose an in-memory collector, JSON files or both. Each `Plugin()` call owns its
 - [In-memory results](#in-memory-results)
 - [JSON output](#json-output)
 - [Repeated installation](#repeated-installation)
-- [Local development](#local-development)
 
 ---
 
@@ -68,17 +67,3 @@ Relative paths are resolved when `Plugin` is created. For multiple test packages
 | Different output directories             | Each receives the snapshots                     |
 
 Directories are compared as absolute, cleaned paths. Symlink aliases are not resolved.
-
----
-
-## Local development
-
-To test against the local core, create a Go workspace from the repository root.
-If you already have a workspace there, use `go work use . ./plugins/teststats` in place of `go work init`.
-
-```sh
-go work init . ./plugins/teststats
-go test -count=1 ./plugins/teststats/...
-```
-
-For a separate project, use the [installation command](../README.md#installation).

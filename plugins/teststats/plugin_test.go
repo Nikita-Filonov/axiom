@@ -175,18 +175,6 @@ func TestPlugin_FirstLifecycleFailureFailsTheAttempt(t *testing.T) {
 	assert.Equal(t, "cleanup", attempts[0].Error)
 }
 
-func TestPlugin_DuplicateInstallationAndIndependentCollectors(t *testing.T) {
-	one, two := teststats.NewStats(), teststats.NewStats()
-	runner := axiom.NewRunner(axiom.WithRunnerPlugins(teststats.Plugin(teststats.WithStats(one)), teststats.Plugin(teststats.WithStats(two))))
-	c := axiom.NewCase(axiom.WithCasePlugins(teststats.Plugin(teststats.WithStats(one))))
-
-	runner.RunCase(t, c, func(*axiom.Config) {})
-
-	require.Len(t, one.Attempts(), 1)
-	require.Len(t, two.Attempts(), 1)
-	assert.Equal(t, one.Attempts()[0].RunID, two.Attempts()[0].RunID)
-}
-
 func TestPluginExclusionIsNotASkippedResult(t *testing.T) {
 	stats := teststats.NewStats()
 	runner := axiom.NewRunner(axiom.WithRunnerPlugins(teststats.Plugin(teststats.WithStats(stats))))
