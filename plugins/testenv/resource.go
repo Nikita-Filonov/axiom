@@ -10,8 +10,8 @@ import (
 // Runner does not read the environment. Repeated installation follows Axiom's
 // normal resource replacement rules. It panics for nil options or source.
 func Resource(options ...ConfigOption) axiom.ResourceRegistrar {
-	c := newConfig(options...)
-	return axiom.DefineResource(envsKey.Name(), c.build)
+	settings := newConfig(options...)
+	return axiom.DefineResource(envsKey.Name(), settings.build)
 }
 
 // Get returns the runner's environment snapshot, creating it on first access.
