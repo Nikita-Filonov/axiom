@@ -53,9 +53,9 @@ runner := axiom.NewRunner(
 )
 ```
 
-[`BuildAllureOptions`](../builder.go) reads the case and its merged metadata at the start of the
-attempt. The plugin passes those options to `allure.Wrap` first. Repeated `WithAllureOptions`
-calls append native options in order. A nil plugin option or native option panics at construction.
+At the start of each attempt, the case and its merged metadata supply the default Allure fields.
+Repeated `WithAllureOptions` calls append native options in order, after the defaults.
+A nil plugin option or native option panics at construction.
 
 - `allure.WithLabel` and `allure.WithTag` append entries. Repeated names can produce multiple labels.
 - `allure.WithDisplayName` and `allure.WithDescription` replace the corresponding case text.
@@ -79,8 +79,8 @@ plugin := testallure.Plugin(
 **Expected result**
 
 Allure shows `Login`, the regular steps and the test outcome. Setup and teardown still run.
-The plugin omits Axiom artefacts and skips `BuildAllureOptions`, including the case ID, name,
-description and merged metadata. Without an explicit display name, Allure uses the Go test name.
+The report omits Axiom artefacts and the automatic mapping of case ID, name, description and
+merged metadata. Without an explicit display name, Allure uses the Go test name.
 
 ---
 
@@ -122,6 +122,8 @@ The case inherits the `authentication` epic and `auth-team` owner. Allure also r
 | `Meta.Issues`, `Meta.TestCases`                              | Links of type `issue` and `tms`    |
 
 See [metadata merging](../../../docs/meta#merge-semantics) for runner and case precedence.
+For a custom integration, [`testallure.BuildAllureOptions(cfg)`](../builder.go) returns
+the same mapping as native Allure options.
 
 ### Issue and TMS links
 
@@ -135,7 +137,7 @@ The plugin skips empty entries and uses each remaining string as both the link n
 Call `cfg.Artefact` inside a step to attach data to that step. Outside a step, the attachment
 belongs to the test. The [login example](../README.md#example) shows the JSON case.
 
-`WithoutAttachments()` disables the Allure artefact sink. Other sinks still receive the data.
+`WithoutAttachments()` omits Axiom artefacts from Allure. Other artefact sinks still receive the data.
 The assertion adapter controls its own [stack attachments](ASSERTIONS.md#stack-traces).
 
 | Axiom constructor  | Allure content type        |

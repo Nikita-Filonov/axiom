@@ -23,8 +23,8 @@
 - **Case** — use `WithCasePlugins` to report one case.
 - **Config** — use `cfg.Step`, `cfg.Setup`, `cfg.Teardown` and `cfg.Artefact` to build the report.
 
-> **Register the plugin once per case.** Installing it on both the runner and the case calls
-> `allure.Wrap` twice on the same Go subtest, which fails the test.
+> **Register the plugin once per case.** Installing it on both the runner and the case
+> fails the Go subtest.
 
 ---
 

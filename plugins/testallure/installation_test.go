@@ -26,6 +26,16 @@ func TestPlugin_KeepsTheOptionsSuppliedAtConstruction(t *testing.T) {
 	assert.Empty(t, replacement.Snapshot().Results)
 }
 
+func TestPlugin_KeepsAttemptStateOutOfContextData(t *testing.T) {
+	cfg := &axiom.Config{SubT: t}
+	cfg.Context.SetData("owner", "payments")
+
+	testallure.Plugin()(cfg)
+
+	assert.Equal(t, map[string]any{"owner": "payments"}, cfg.Context.Data)
+	assert.NotNil(t, testallure.T(cfg))
+}
+
 func TestPlugin_EachInstallationAddsATestWrapper(t *testing.T) {
 	cfg := &axiom.Config{}
 	plugin := testallure.Plugin()

@@ -19,11 +19,11 @@ receives an attachment and when reporting ends.
 
 ## Execution model
 
-Installing `testallure.Plugin()` registers wrappers and sinks. Axiom can install the plugin during
-planning without writing a report. The test wrapper calls `allure.Wrap` when the attempt starts.
+Planning produces no report. For a case that runs, the result opens before `BeforeTest`
+and stays open through fixture cleanup.
 
 ```text
-allure.Wrap
+Open Allure result
 ├── BeforeTest
 ├── test body
 │   ├── setup
@@ -130,7 +130,7 @@ user can log in
 ```
 
 The file belongs to the teardown step. A callback registered with `cfg.T().Cleanup` runs after
-the wrapper closes. It can still fail the Go test, but it cannot add to the closed Allure result.
+the result closes. It can still fail the Go test, but its attachments will be missing from the report.
 
 ---
 
@@ -140,7 +140,7 @@ the wrapper closes. It can still fail the Go test, but it cannot add to the clos
   to keep the same `testCaseId` across attempts. With the same history parameters, Allure generates
   the same `historyId` and can group the attempts as retries.
 - **Parallel cases** — each attempt has its own context. Steps from different cases can overlap.
-- **Concurrent steps** — one result has one step stack. Run steps synchronously within the attempt.
+- **Concurrent steps** — each attempt has one active step at a time. Run steps synchronously.
   Join background goroutines before returning from the test body.
 
 A later passing attempt leaves earlier failures in the report and in the [Go test result](../../../docs/retry).
@@ -151,22 +151,22 @@ A later passing attempt leaves earlier failures in the report and in the [Go tes
 
 | Scenario                                                    | What runs                                                            | Allure result |
 |-------------------------------------------------------------|----------------------------------------------------------------------|---------------|
-| Declarative skip with `WithCaseSkip`                        | Test wrappers run. Hooks, body and fixture teardown are bypassed.    | `skipped`     |
+| Declarative skip with `WithCaseSkip`                        | Allure reports the skip. Hooks, body and fixture cleanup do not run. | `skipped`     |
 | `cfg.T().Skip` inside a step                                | The active step stops. Deferred hooks and fixture cleanup still run. | `skipped`     |
-| `cfg.Attempt.Exclude`, including [testtags](../../testtags) | The attempt bypasses the Allure wrapper.                             | No result     |
+| `cfg.Attempt.Exclude`, including [testtags](../../testtags) | The case is excluded before reporting begins.                        | No result     |
 
-A declarative skip already enters the wrapper. Remove any separate result creation on `case.skip`
-to avoid duplicate entries. See the [execution contract](../../../docs/execution#what-executes).
+Allure reports a declarative skip automatically. Creating another result on `case.skip`
+would duplicate it. See the [execution contract](../../../docs/execution#what-executes).
 
 ---
 
 ## Failures and panics
 
-| Failure                                                                      | What Allure records                                                        |
-|------------------------------------------------------------------------------|----------------------------------------------------------------------------|
-| Fixture setup fails                                                          | The fixture name and error in the active result.                           |
-| [Assertion failure](ASSERTIONS.md) through `testallure.T(cfg)`               | A `failed` result with the failure message and optional stack.             |
-| Panic inside `cfg.Step`                                                      | A `broken` step with a trace. Axiom recovers the panic and fails the test. |
-| Panic escapes the body, a test hook or fixture cleanup through `allure.Wrap` | A `broken` result with the panic details. The panic propagates.            |
+| Failure                                                        | What Allure records                                                        |
+|----------------------------------------------------------------|----------------------------------------------------------------------------|
+| Fixture setup fails                                            | The fixture name and error in the active result.                           |
+| [Assertion failure](ASSERTIONS.md) through `testallure.T(cfg)` | A `failed` result with the failure message and optional stack.             |
+| Panic inside `cfg.Step`                                        | A `broken` step with a trace. Axiom recovers the panic and fails the test. |
+| Panic escapes the test body, a test hook or fixture cleanup    | A `broken` result with the panic details. The panic propagates.            |
 
 Attachments emitted before a panic remain in the result, including attachments from fixture cleanup.
