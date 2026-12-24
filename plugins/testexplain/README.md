@@ -30,7 +30,7 @@
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testexplain@v0.24.0
+go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testexplain@v0.25.0
 ```
 
 ---
@@ -39,6 +39,7 @@ go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/p
 
 The runner allows two attempts. The case overrides the limit with three.
 Save the example as `explain_test.go` and run `go test -v -count=1 explain_test.go`.
+The [runnable example](example_test.go) checks all three retry limits in the snapshot.
 
 ```go
 package example_test

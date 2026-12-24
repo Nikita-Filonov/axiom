@@ -147,6 +147,17 @@ func TestPlugin_RecordsExplanationBeforeTest(t *testing.T) {
 	require.Equal(t, "before", snapshot[0].Meta.Epic)
 }
 
+func TestPlugin_EachInstallationRecordsASnapshot(t *testing.T) {
+	explainer := testexplain.NewExplainer()
+	plugin := testexplain.Plugin(explainer)
+	runner := axiom.NewRunner(axiom.WithRunnerPlugins(plugin))
+	c := axiom.NewCase(axiom.WithCasePlugins(plugin))
+
+	runner.RunCase(t, c, func(*axiom.Config) {})
+
+	require.Len(t, explainer.Snapshot(), 2)
+}
+
 func TestExplainerSnapshot_IsIndependent(t *testing.T) {
 	explainer := testexplain.NewExplainer()
 	runner := axiom.NewRunner(axiom.WithRunnerMeta(axiom.WithMetaEpic("base")))
