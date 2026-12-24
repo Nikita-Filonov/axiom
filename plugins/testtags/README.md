@@ -32,7 +32,7 @@ in code or supply additional tags through the environment.
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testtags@v0.39.0
+go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testtags@v0.40.0
 ```
 
 ---
@@ -41,6 +41,7 @@ go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/p
 
 The runner selects smoke tests and reads additional rules from the environment. The case has
 both `smoke` and `auth` tags. Save the example as `tags_test.go` and run `go test -v -count=1 tags_test.go`.
+The [runnable example](example_test.go) combines two include rules with an exclusion.
 
 ```go
 package example_test
@@ -107,6 +108,7 @@ Each row starts with both tag variables unset.
 ## Configuration
 
 `Plugin` reads its options once. Repeated options append to the corresponding list.
+If the runner and case each install a filter, the case must pass both. The first exclusion reason wins.
 
 | Option                       | Behavior                                                      |
 |------------------------------|---------------------------------------------------------------|

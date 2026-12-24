@@ -18,10 +18,10 @@ type Config struct {
 type ConfigOption func(*Config)
 
 // NewConfig returns a tag filter with the supplied options.
-func NewConfig(opts ...ConfigOption) Config {
+func NewConfig(options ...ConfigOption) Config {
 	c := Config{}
-	for _, opt := range opts {
-		opt(&c)
+	for _, option := range options {
+		option(&c)
 	}
 	return c
 }

@@ -8,6 +8,18 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestPlugin_FiltersKeepTheFirstExclusion(t *testing.T) {
+	cfg := &axiom.Config{Meta: axiom.Meta{Tags: []string{"slow"}}}
+	include := testtags.Plugin(testtags.WithConfigInclude("smoke"))
+	exclude := testtags.Plugin(testtags.WithConfigExclude("slow"))
+
+	include(cfg)
+	exclude(cfg)
+
+	assert.Equal(t, axiom.DecisionExclude, cfg.Attempt.Decision.Kind)
+	assert.Equal(t, "not included by tag filter", cfg.Attempt.Decision.Reason)
+}
+
 func TestPlugin_ExcludeMatch(t *testing.T) {
 	p := testtags.Plugin(
 		testtags.WithConfigExclude("slow"),

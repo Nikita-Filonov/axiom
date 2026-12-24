@@ -1,24 +1,21 @@
 package testtags
 
-import (
-	"github.com/Nikita-Filonov/axiom"
-)
+import "github.com/Nikita-Filonov/axiom"
 
 // Plugin excludes cases that fail the configured tag filter.
 func Plugin(options ...ConfigOption) axiom.Plugin {
-	cfg := NewConfig(options...)
+	settings := NewConfig(options...)
 
-	return func(e *axiom.Config) {
-		testTags := MapList(e.Meta.Tags)
+	return func(cfg *axiom.Config) {
+		testTags := MapList(cfg.Meta.Tags)
 
-		if len(cfg.Exclude) > 0 && Intersects(testTags, cfg.Exclude) {
-			e.Attempt.Exclude("excluded by tag filter")
+		if len(settings.Exclude) > 0 && Intersects(testTags, settings.Exclude) {
+			cfg.Attempt.Exclude("excluded by tag filter")
 			return
 		}
 
-		if len(cfg.Include) > 0 && !Intersects(testTags, cfg.Include) {
-			e.Attempt.Exclude("not included by tag filter")
-			return
+		if len(settings.Include) > 0 && !Intersects(testTags, settings.Include) {
+			cfg.Attempt.Exclude("not included by tag filter")
 		}
 	}
 }
