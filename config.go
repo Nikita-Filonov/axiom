@@ -102,8 +102,12 @@ func (c *Config) Step(name string, fn func(), options ...OperationOption) {
 	c.Runtime.step(operation, fn)
 }
 
-// Event dispatches e to runtime event sinks.
-func (c *Config) Event(e Event) { c.Runtime.event(e) }
+// Event sends a copy of e to runtime event sinks, replacing its Context with
+// the current case and attempt.
+func (c *Config) Event(e Event) {
+	e.Context = newEventContext(c)
+	c.Runtime.event(e)
+}
 
 // Setup executes fn immediately as a named setup operation through runtime
 // wrappers. It does not schedule fn for later execution.
