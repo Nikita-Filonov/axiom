@@ -54,7 +54,7 @@ func TestTrace_ConcurrentConfigsAndSnapshots(t *testing.T) {
 			plug(cfg)
 			plug(cfg)
 			assert.Len(t, cfg.Runtime.EventSinks, 1)
-			assert.Len(t, cfg.Runtime.TestWraps, 1)
+			assert.Len(t, cfg.Runtime.AttemptSinks, 1)
 			cfg.Event(event)
 			_ = trace.Snapshot()
 			_ = trace.Trees()

@@ -16,10 +16,7 @@ func TestAttemptFinalizeIgnoresActiveCallback(t *testing.T) {
 		}},
 	}
 
-	a.finalize()
-
-	_, ready := a.result()
-	assert.False(t, ready)
+	assert.False(t, a.finalize(true))
 	assert.False(t, completed)
 }
 
@@ -35,13 +32,11 @@ func TestAttemptFinalizeWaitsForCleanup(t *testing.T) {
 		}}
 		a.spec.Body = func() {
 			native.Cleanup(func() {
-				a.finalize()
-				_, ready := a.result()
-				assert.False(native, ready, "cleanup is still running")
+				assert.False(native, a.finalize(true), "cleanup is still running")
 				assert.Empty(native, completed)
 			})
 		}
-		a.run(parent)
+		assert.False(parent, a.run(parent, true))
 	})
 
 	require.Len(t, completed, 1, "deferred completion must still be delivered once")
@@ -50,20 +45,37 @@ func TestAttemptFinalizeWaitsForCleanup(t *testing.T) {
 	assert.False(t, completed[0].Outcome.CleanupAt.IsZero())
 }
 
+func TestAttemptCompletesOnceWhenRetryObserverPanics(t *testing.T) {
+	failed := &testing.T{}
+	failed.Fail()
+	var completed []Result
+	a := &attempt{
+		t: failed,
+		spec: Spec{
+			Decision: Decision{Kind: DecisionRun},
+			Observe:  func(e Event) { panic(e.Type) },
+			Complete: func(r Result) { completed = append(completed, r) },
+		},
+	}
+	a.callbackReturned.Store(true)
+	a.recordCleanupTime()
+
+	assert.PanicsWithValue(t, AttemptRetryScheduled, func() { a.finalize(true) })
+	assert.False(t, a.finalize(false))
+	require.Len(t, completed, 1)
+	assert.Equal(t, AttemptFailed, completed[0].Outcome.Status)
+}
+
 func TestAttemptShouldRetry(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		want     bool
-		result   *Result
+		result   Result
 		decision DecisionKind
 	}{
 		{
-			name:     "pending",
-			decision: DecisionRun,
-		},
-		{
 			name: "passed",
-			result: &Result{
+			result: Result{
 				Kind:    ResultCompleted,
 				Outcome: &Outcome{Status: AttemptPassed},
 			},
@@ -72,7 +84,7 @@ func TestAttemptShouldRetry(t *testing.T) {
 		{
 			name: "failed",
 			want: true,
-			result: &Result{
+			result: Result{
 				Kind:    ResultCompleted,
 				Outcome: &Outcome{Status: AttemptFailed},
 			},
@@ -80,7 +92,7 @@ func TestAttemptShouldRetry(t *testing.T) {
 		},
 		{
 			name: "runtime skip",
-			result: &Result{
+			result: Result{
 				Kind:    ResultCompleted,
 				Outcome: &Outcome{Status: AttemptSkipped},
 			},
@@ -88,7 +100,7 @@ func TestAttemptShouldRetry(t *testing.T) {
 		},
 		{
 			name: "policy skip with cleanup failure",
-			result: &Result{
+			result: Result{
 				Kind:    ResultCompleted,
 				Outcome: &Outcome{Status: AttemptFailed},
 			},
@@ -96,22 +108,18 @@ func TestAttemptShouldRetry(t *testing.T) {
 		},
 		{
 			name:     "excluded",
-			result:   &Result{Kind: ResultExcluded},
+			result:   Result{Kind: ResultExcluded},
 			decision: DecisionExclude,
 		},
 		{
 			name:     "native deselection",
-			result:   &Result{Kind: ResultNotSelected},
+			result:   Result{Kind: ResultNotSelected},
 			decision: DecisionRun,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := &attempt{
-				spec:        Spec{Decision: Decision{Kind: tc.decision}},
-				finalResult: tc.result,
-			}
-
-			assert.Equal(t, tc.want, a.shouldRetry())
+			a := &attempt{spec: Spec{Decision: Decision{Kind: tc.decision}}}
+			assert.Equal(t, tc.want, a.shouldRetry(tc.result))
 		})
 	}
 }

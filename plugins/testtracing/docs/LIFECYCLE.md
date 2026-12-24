@@ -23,19 +23,20 @@ no files. For a case that runs, the trace follows the attempt through cleanup.
 First event        → the trace captures the case, metadata and initial attempt
 Subsequent events  → events appear in order, including repeats
 case.finish        → execution ends, but the status can still change
-Native cleanup     → callbacks registered by hooks and the body can still add events
-Final outcome      → the tree gets its status and duration, then automatic output runs
+Native cleanup     → cleanup callbacks can still add events
+case.retry         → Axiom has scheduled another attempt (only on retry)
+Final outcome      → recording ends, the tree gets its status and duration, then automatic output runs
 ```
 
-Cleanups registered before tracing starts can run too late to contribute events.
-Use `WithTrace` to keep the history after completion.
+Recording includes events from cleanup callbacks registered before the test wrappers run.
+Events sent after the final outcome leave the tree unchanged. Use `WithTrace` to keep the history.
 
 | Registration                                 | Result                                                         |
 |----------------------------------------------|----------------------------------------------------------------|
 | Same trace on the runner and the case        | One record. The first installation selects the outputs.        |
 | Two traces on one config                     | Both collectors receive the events independently.              |
 | Same trace on different configs              | Separate records for parallel cases and retries.               |
-| Same trace reinstalled after cleanup         | Recording does not resume on that config.                      |
+| Same trace reinstalled after completion      | Recording does not resume on that config.                      |
 | Same plugin without a trace, installed twice | One copy of each selected output.                              |
 | Different plugins without a trace            | Each plugin publishes its own output.                          |
 
@@ -49,6 +50,17 @@ until an attempt outcome arrives. An interrupted process can leave an attempt wi
 `trace.Trees()` builds [one tree per attempt](TREES.md) from the raw events. Events from native
 cleanup after `case.finish` appear at the root. Runner-wide `BeforeAll`, `AfterAll` and shared
 resource operations fall outside the attempt tree.
+
+When Axiom emits [`case.retry`](../../../docs/events#cache-lookups-and-retries), it appears in the
+failed attempt's tree. The in-memory tree, JSON file and text output all include that decision.
+
+```text
+FAILED  login  ·  attempt #1  ·  21ms
+├── step Send request  (20ms)
+└── case.retry
+PASSED  login  ·  attempt #2  ·  13ms
+└── step Send request  (12ms)
+```
 
 ---
 

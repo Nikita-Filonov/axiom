@@ -21,7 +21,7 @@ func TestPlugin_IndependentTraces(t *testing.T) {
 	cfg.Event(event)
 	assert.Len(t, cfg.Runtime.EventSinks, 2)
 	assert.Len(t, cfg.Runtime.AttemptSinks, 2)
-	assert.Len(t, cfg.Runtime.TestWraps, 2)
+	assert.Empty(t, cfg.Runtime.TestWraps)
 	for _, trace := range []*testtracing.Trace{&first, &second} {
 		records := trace.Snapshot()
 		require.Len(t, records, 1)
@@ -58,10 +58,10 @@ func TestPlugin_DuplicateApplicationsRecordEventsOnce(t *testing.T) {
 	assert.Equal(t, event.Message, records[0].Events[0].Message)
 	assert.Equal(t, records[0].Events[0], records[0].Events[1])
 	assert.Len(t, cfg.Runtime.EventSinks, 1)
-	assert.Len(t, cfg.Runtime.TestWraps, 1)
+	assert.Len(t, cfg.Runtime.AttemptSinks, 1)
 }
 
-func TestPlugin_ReinstallationAfterCleanupKeepsRecorderClosed(t *testing.T) {
+func TestPlugin_ReinstallationAfterCompletionKeepsRecorderClosed(t *testing.T) {
 	trace := testtracing.NewTrace()
 	plug := testtracing.Plugin(testtracing.WithTrace(trace))
 	runner := axiom.NewRunner(axiom.WithRunnerPlugins(plug))
@@ -75,7 +75,7 @@ func TestPlugin_ReinstallationAfterCleanupKeepsRecorderClosed(t *testing.T) {
 	cfg.Event(axiom.Event{Type: axiom.EventTypeLog, Message: "too late"})
 	assert.Equal(t, before, trace.Snapshot())
 	assert.Len(t, cfg.Runtime.EventSinks, 1)
-	assert.Len(t, cfg.Runtime.TestWraps, 1)
+	assert.Len(t, cfg.Runtime.AttemptSinks, 1)
 }
 
 func TestPlugin_FirstInstallationSelectsOutputs(t *testing.T) {

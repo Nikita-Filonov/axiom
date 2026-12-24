@@ -23,7 +23,7 @@ const (
 	// EventTypeCaseFinish records the end of an attempt, including one with a recovered panic.
 	EventTypeCaseFinish EventType = "case.finish"
 	// EventTypeCaseRetry records the decision to retry a failed attempt.
-	// It carries that attempt's context after its outcome and before the retry delay.
+	// It carries that attempt's context before its outcome reaches attempt sinks.
 	EventTypeCaseRetry EventType = "case.retry"
 	// EventTypeCasePanic records a panic recovered while running a case attempt.
 	EventTypeCasePanic EventType = "case.panic"

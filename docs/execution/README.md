@@ -193,6 +193,7 @@ RunCase
 └── attempt Config      Attempt.Number = 1, 2, ...
     ├── plugins resolve Decision
     ├── execution engine runs or omits callbacks
+    ├── scheduler emits case.retry if it will retry this attempt
     └── terminal Attempt is delivered to attempt sinks
 ```
 
@@ -337,6 +338,7 @@ wait for a safe parent delivery boundary.
 ### Delivery rules
 
 - `Complete(Result)` and public attempt sinks receive at most one terminal value per attempt.
+- This is the engine's last notification for that attempt. Reporters can publish the complete event stream here.
 - Normal completion delivers one value. Fatal process termination may deliver none.
 - A sequential attempt normally delivers after its own `t.Run` completes.
 - A parallel attempt may deliver later from a safe parent boundary, after `RunCase` has returned.
@@ -367,8 +369,9 @@ attempt number < MaxAttempts
 Skips, exclusions, native deselections, passed attempts, and pending parallel attempts do not retry. A failed attempt
 still makes the overall Go test fail even if a later retry passes.
 
-The scheduler emits [`case.retry`](../events#cache-lookups-and-retries) after the failed attempt's
-outcome and before the delay. It prepares the next attempt only after the delay.
+The scheduler checks the native outcome after child tests and cleanup finish. When it schedules a retry,
+it emits [`case.retry`](../events#cache-lookups-and-retries) for the failed attempt, delivers that
+attempt's outcome to sinks and waits for the retry delay before preparing the next attempt.
 
 ### Parallel retry layout
 
@@ -506,8 +509,8 @@ type Spec struct {
 }
 ```
 
-`Observe` carries execution and scheduling facts. `Complete` carries at most one terminal Result after
-confirmed native completion or selection. A retry decision can reach `Observe` after `Complete`.
+`Observe` carries execution and scheduling facts, including `AttemptRetryScheduled`. `Complete`
+delivers the terminal result after the last `Observe` callback for the attempt.
 
 | File                                                                         | Responsibility                                    |
 |------------------------------------------------------------------------------|---------------------------------------------------|

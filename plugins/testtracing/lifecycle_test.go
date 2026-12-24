@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/Nikita-Filonov/axiom"
@@ -88,6 +90,11 @@ func TestPlugin_PolicySkipRecordedOnce(t *testing.T) {
 	}
 }
 
+type retrySnapshot struct {
+	Trees   []testtracing.Tree
+	Emitted []axiom.Event
+}
+
 func TestPlugin_RetryAttemptsRemainSeparate(t *testing.T) {
 	for _, mode := range []string{"sequential", "parallel"} {
 		t.Run(mode, func(t *testing.T) {
@@ -104,36 +111,36 @@ func TestPlugin_RetryAttemptsRemainSeparate(t *testing.T) {
 			require.NotContains(t, string(output), "WARNING: DATA RACE")
 			data, err := os.ReadFile(path)
 			require.NoError(t, err, "probe output: %s", output)
-			var records [][]axiom.Event
-			require.NoError(t, json.Unmarshal(data, &records))
-			require.Len(t, records, 2)
-			for i, events := range records {
-				require.Len(t, events, 3)
-				assert.Equal(t, axiom.EventTypeCaseStart, events[0].Type)
-				assert.Equal(t, axiom.EventTypeLog, events[1].Type)
-				assert.Equal(t, strconv.Itoa(i+1), events[1].Message)
-				assert.Equal(t, axiom.EventTypeCaseFinish, events[2].Type)
-			}
+			var snapshot retrySnapshot
+			require.NoError(t, json.Unmarshal(data, &snapshot))
+			trees := snapshot.Trees
+			require.Len(t, trees, 2)
+			assert.Equal(t, axiom.AttemptFailed, trees[0].Status)
+			assert.Equal(t, axiom.AttemptPassed, trees[1].Status)
+			assert.NotEmpty(t, trees[0].RunID)
+			assert.Equal(t, trees[0].RunID, trees[1].RunID)
 
 			files, err := filepath.Glob(filepath.Join(dir, "run-*.json"))
 			require.NoError(t, err)
 			require.Len(t, files, 2)
-			var runID string
 			for i, file := range files {
 				data, err := os.ReadFile(file)
 				require.NoError(t, err)
 				var tree testtracing.Tree
 				require.NoError(t, json.Unmarshal(data, &tree))
 				assert.Equal(t, i+1, tree.Attempt)
-				if i == 0 {
-					runID = tree.RunID
-					assert.NotEmpty(t, runID)
-					assert.Equal(t, axiom.AttemptFailed, tree.Status)
-				} else {
-					assert.Equal(t, runID, tree.RunID)
-					assert.Equal(t, axiom.AttemptPassed, tree.Status)
-				}
+				assert.Equal(t, trees[i], tree)
 			}
+
+			// The pinned standalone core predates case.retry. Match the runner's actual stream.
+			want := []testtracing.Node{{Kind: "log", Message: "1"}}
+			if slices.ContainsFunc(snapshot.Emitted, func(e axiom.Event) bool { return e.Type == "case.retry" }) {
+				want = append(want, testtracing.Node{Kind: "case.retry"})
+				assert.Equal(t, 1, strings.Count(string(output), "case.retry"))
+				assert.Contains(t, string(output), "└── case.retry\nPASSED  retried")
+			}
+			assert.Equal(t, want, trees[0].Children)
+			assert.Equal(t, []testtracing.Node{{Kind: "log", Message: "2"}}, trees[1].Children)
 		})
 	}
 }
@@ -146,14 +153,17 @@ func TestPluginRetryProbe(t *testing.T) {
 	trace := testtracing.NewTrace()
 	plugin := testtracing.Plugin(
 		testtracing.WithTrace(trace),
+		testtracing.WithPrettyPrint(os.Stdout),
 		testtracing.WithOutputDir(filepath.Dir(os.Getenv("AXIOM_TRACING_PATH"))),
 	)
+	var snapshot retrySnapshot
 	t.Cleanup(func() {
-		var events [][]axiom.Event
-		for _, record := range trace.Snapshot() {
-			events = append(events, record.Events)
-		}
-		data, err := json.Marshal(events)
+		records := trace.Snapshot()
+		require.Len(t, records, 2)
+		require.Equal(t, snapshot.Emitted, slices.Concat(records[0].Events, records[1].Events))
+
+		snapshot.Trees = trace.Trees()
+		data, err := json.Marshal(snapshot)
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(os.Getenv("AXIOM_TRACING_PATH"), data, 0600))
 	})
@@ -167,6 +177,11 @@ func TestPluginRetryProbe(t *testing.T) {
 	runner.RunCase(t, axiom.NewCase(
 		axiom.WithCaseName("retried"),
 		axiom.WithCasePlugins(plugin),
+		axiom.WithCaseRuntime(
+			axiom.WithRuntimeEventSink(func(e axiom.Event) {
+				snapshot.Emitted = append(snapshot.Emitted, e)
+			}),
+		),
 	), func(cfg *axiom.Config) {
 		cfg.Event(axiom.Event{Type: axiom.EventTypeLog, Message: strconv.Itoa(cfg.Attempt.Number)})
 		if cfg.Attempt.Number == 1 {

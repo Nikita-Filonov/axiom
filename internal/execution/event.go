@@ -14,7 +14,7 @@ const (
 	// AttemptExecutionFinished closes the executable scope, before native cleanup.
 	AttemptExecutionFinished EventType = "attempt.execution.finished"
 
-	// AttemptRetryScheduled follows completion of a failed attempt, before the retry delay.
+	// AttemptRetryScheduled precedes Complete for a failed attempt that will be retried.
 	AttemptRetryScheduled EventType = "attempt.retry.scheduled"
 )
 

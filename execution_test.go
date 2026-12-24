@@ -386,7 +386,7 @@ func TestExecution_RetryIdentityHelperProcess(t *testing.T) {
 		runID := pluginConfigs[0].Attempt.RunID
 		require.NotEmpty(t, runID)
 		require.Equal(t, []string{
-			"case.start", "case.finish", "outcome", "case.retry",
+			"case.start", "case.finish", "case.retry", "outcome",
 			"case.start", "case.finish", "outcome",
 		}, order)
 		require.Equal(t, axiom.EventContext{RunID: runID, Attempt: 1}, events[0].Context)

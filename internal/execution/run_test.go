@@ -42,27 +42,23 @@ func TestEngineAttemptLifecycle(t *testing.T) {
 			Complete: func(r Result) { completed = append(completed, r) },
 		},
 	}
-	a.run(t)
+	assert.False(t, a.run(t, true))
 
 	assert.Equal(t, []string{"enter", "before", "body", "after", "release", "exit", "native cleanup"}, calls)
 
-	result, ready := a.result()
-	require.True(t, ready)
+	require.Len(t, completed, 1)
+	result := completed[0]
 	require.NotNil(t, result.Outcome)
 	assert.Equal(t, AttemptPassed, result.Outcome.Status)
 	assert.Equal(t, t.Name()+"/attempt", result.Outcome.TestName)
 	assert.False(t, result.Outcome.CleanupAt.Before(result.Outcome.StartedAt))
 	assert.Equal(t, AttemptStarted, events[0].Type)
 	assert.Equal(t, AttemptExecutionFinished, events[len(events)-1].Type)
-	require.Len(t, completed, 1)
-	assert.Equal(t, AttemptPassed, completed[0].Outcome.Status)
 
-	// A reader cannot mutate engine state, and late work cannot reopen an attempt.
+	// Changes to the delivered result and late work cannot reopen an attempt.
 	result.Outcome.Status = AttemptFailed
 	a.emit(Event{Type: AttemptStarted})
-	a.finalize()
-	again, _ := a.result()
-	assert.Equal(t, AttemptPassed, again.Outcome.Status)
+	assert.False(t, a.finalize(true))
 	assert.Len(t, events, 2)
 	assert.Len(t, completed, 1)
 }
@@ -97,10 +93,10 @@ func TestEngineSelectionBranches(t *testing.T) {
 					Complete: func(r Result) { completed = append(completed, r) },
 				},
 			}
-			a.run(t)
+			assert.False(t, a.run(t, true))
 
-			result, ready := a.result()
-			require.True(t, ready, "terminal policy must not suspend in Parallel")
+			require.Len(t, completed, 1, "terminal policy must not suspend in Parallel")
+			result := completed[0]
 			if kind == DecisionExclude {
 				assert.False(t, wrapped)
 				assert.False(t, cleaned)
@@ -115,20 +111,17 @@ func TestEngineSelectionBranches(t *testing.T) {
 				assert.Equal(t, AttemptStarted, events[0].Type)
 				assert.Equal(t, AttemptExecutionFinished, events[1].Type)
 			}
-			require.Len(t, completed, 1)
-			assert.Equal(t, result, completed[0])
 		})
 	}
 }
 
 func TestEngineParallelCompletion(t *testing.T) {
-	var a *attempt
 	var events []Event
 	var completed []Result
 	var cleaned bool
 	t.Run("parent", func(parent *testing.T) {
 		var native *testing.T
-		a = &attempt{
+		a := &attempt{
 			spec: Spec{
 				Name:     "parallel",
 				Decision: Decision{Kind: DecisionRun},
@@ -139,61 +132,55 @@ func TestEngineParallelCompletion(t *testing.T) {
 				Complete: func(r Result) { completed = append(completed, r) },
 			},
 		}
-		a.run(parent)
-
-		_, ready := a.result()
-		assert.False(parent, ready)
+		assert.False(parent, a.run(parent, true))
 		assert.False(parent, cleaned)
 		assert.Empty(parent, events, "a paused attempt has not started execution")
 		assert.Empty(parent, completed)
 	})
 
-	result, ready := a.result()
-	require.True(t, ready)
+	require.Len(t, completed, 1)
 	assert.True(t, cleaned)
-	assert.Equal(t, AttemptPassed, result.Outcome.Status)
+	assert.Equal(t, AttemptPassed, completed[0].Outcome.Status)
 	assert.Equal(t, AttemptStarted, events[0].Type)
 	assert.Equal(t, AttemptExecutionFinished, events[len(events)-1].Type)
-	require.Len(t, completed, 1)
-	assert.Equal(t, result, completed[0])
 }
 
 func TestEngineNativeParallelIsNotAnEarlyPass(t *testing.T) {
-	var a *attempt
+	var completed []Result
 	t.Run("parent", func(t *testing.T) {
 		var native *testing.T
-		a = &attempt{
+		a := &attempt{
 			spec: Spec{
 				Name:     "direct",
 				Decision: Decision{Kind: DecisionRun},
 				Bind:     func(t *testing.T) { native = t },
 				Body:     func() { native.Parallel() },
+				Complete: func(r Result) { completed = append(completed, r) },
 			},
 		}
-		a.run(t)
-
-		_, ready := a.result()
-		assert.False(t, ready)
+		assert.False(t, a.run(t, true))
+		assert.Empty(t, completed)
 	})
 
-	result, ready := a.result()
-	require.True(t, ready)
-	assert.Equal(t, AttemptPassed, result.Outcome.Status)
+	require.Len(t, completed, 1)
+	assert.Equal(t, AttemptPassed, completed[0].Outcome.Status)
 }
 
 func TestEngineOutcomePrecedenceAndContinuationGuard(t *testing.T) {
 	failed := &testing.T{}
 	failed.Fail()
+	var result Result
 	a := &attempt{
-		t:    failed,
-		spec: Spec{Decision: Decision{Kind: DecisionRun}},
+		t: failed,
+		spec: Spec{
+			Decision: Decision{Kind: DecisionRun},
+			Complete: func(r Result) { result = r },
+		},
 	}
 	a.callbackReturned.Store(true)
 	a.recordCleanupTime()
-	a.finalize()
-
-	result, ready := a.result()
-	require.True(t, ready)
+	assert.False(t, a.finalize(false))
+	require.NotNil(t, result.Outcome)
 	assert.Equal(t, AttemptFailed, result.Outcome.Status)
 
 	var events []Event
@@ -226,7 +213,10 @@ func TestEnginePreparesRetriesLazily(t *testing.T) {
 }
 
 func TestEngineNativeOutcomes(t *testing.T) {
-	for _, mode := range []string{"cleanup", "cleanup-panic", "child", "runtime-skip", "fail-skip", "policy-skip-fail", "panic", "retry", "filter", "concurrent"} {
+	for _, mode := range []string{
+		"cleanup", "cleanup-panic", "child", "runtime-skip", "fail-skip", "policy-skip-fail",
+		"panic", "retry", "filter", "concurrent", "suspended",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "events.json")
 			pattern := "^TestEngineProbe$"
@@ -287,8 +277,8 @@ func TestEngineNativeOutcomes(t *testing.T) {
 				status = AttemptPassed
 			}
 			assert.Equal(t, status, last.Outcome.Status)
-			if mode == "policy-skip-fail" {
-				assert.Len(t, snapshot.Results, 1, "a failed policy skip must not retry")
+			if mode == "policy-skip-fail" || mode == "suspended" {
+				assert.Len(t, snapshot.Results, 1, "a skipped or suspended attempt must not retry")
 			}
 			if mode == "retry" {
 				require.Len(t, snapshot.Results, 2)
@@ -394,6 +384,9 @@ func TestEngineProbe(t *testing.T) {
 					panic("body panic")
 				case "retry":
 					native.Error("first failure")
+				case "suspended":
+					native.Parallel()
+					native.Error("failure after the scheduler returned")
 				case "concurrent":
 					// Observer and result reads stay safe for concurrent cases.
 					native.Log("concurrent body")
@@ -424,7 +417,7 @@ func TestEngineProbe(t *testing.T) {
 			spec := prepare(PrepareContext{Number: i + 1})
 			spec.Parallel = true
 			a := &attempt{spec: spec}
-			a.run(t)
+			a.run(t, false)
 		}
 		return
 	}
@@ -469,7 +462,7 @@ func runParallelCleanupPanicProbe(t *testing.T, mu *sync.Mutex, snapshot *engine
 		},
 		Complete: complete,
 	}}
-	stillRunning.run(t)
+	stillRunning.run(t, false)
 
 	var crashT *testing.T
 	crash := &attempt{spec: Spec{
@@ -483,5 +476,5 @@ func runParallelCleanupPanicProbe(t *testing.T, mu *sync.Mutex, snapshot *engine
 		},
 		Complete: complete,
 	}}
-	crash.run(t)
+	crash.run(t, false)
 }

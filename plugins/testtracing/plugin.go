@@ -23,6 +23,5 @@ func Plugin(options ...ConfigOption) axiom.Plugin {
 
 		cfg.Runtime.EmitEventSink(current.observe)
 		cfg.Runtime.EmitAttemptSink(current.complete)
-		cfg.Runtime.EmitTestWrap(current.wrap)
 	}
 }

@@ -8,6 +8,7 @@ import "testing"
 // Around may forward its continuation at most once. Before, Body, After, and
 // Release run only when Decision admits execution. Observe and Complete are
 // observational and may be called after Run returns for a parallel attempt.
+// Complete is called at most once, after the last Observe callback.
 type Spec struct {
 	Name     string
 	Decision Decision

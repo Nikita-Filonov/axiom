@@ -14,9 +14,9 @@
 // parallel test can outlive Run; Complete receives its final result at a safe
 // parent boundary. Callers must not wait for it while holding its parent open.
 //
-// Observe receives lifecycle facts. Complete receives at most one terminal Result
-// after confirmed native completion or selection. If the scheduler retries a failed
-// attempt, Observe receives AttemptRetryScheduled after Complete. Fatal process
+// Observe receives lifecycle facts, including AttemptRetryScheduled when a
+// failed attempt will be retried. Complete is the last notification for each
+// attempt, after confirmed native completion or selection. Fatal process
 // termination can prevent delivery. Both callbacks receive snapshots, must be
 // concurrency-safe, and must not perform test actions. The caller owns
 // correlation and any public event translation. The engine does not replace

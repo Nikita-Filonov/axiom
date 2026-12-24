@@ -125,8 +125,9 @@ With automatic output alone, reuse the same plugin to [avoid duplicate output](d
 
 ## Lifecycle
 
-- A retry gets a new tree with the same `RunID` and a new attempt number.
-- Automatic output runs once Axiom delivers the final attempt, including native cleanup.
+- The failed attempt's tree includes `case.retry` when Axiom emits it. The next attempt gets
+  a new tree with the same `RunID` and a new attempt number.
+- Automatic output runs when Axiom delivers the outcome, after native cleanup and the retry decision.
 - Use [teststats](../teststats) for aggregate outcomes and retry statistics.
 
 ---

@@ -19,12 +19,3 @@ type Result struct {
 	Kind    ResultKind
 	Outcome *Outcome
 }
-
-func (r Result) clone() Result {
-	if r.Outcome != nil {
-		outcome := *r.Outcome
-		r.Outcome = &outcome
-	}
-
-	return r
-}

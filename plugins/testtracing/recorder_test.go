@@ -11,10 +11,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestRecorder_ClosesOnTestingCleanup(t *testing.T) {
+func TestRecorder_RecordsThroughNativeCleanup(t *testing.T) {
 	trace := NewTrace()
-	plugin := Plugin(WithTrace(trace))
-	runner := axiom.NewRunner(axiom.WithRunnerPlugins(plugin))
+	// Register before the test wrappers so this cleanup runs after their cleanups.
+	onStart := func(cfg *axiom.Config) {
+		cfg.Runtime.EmitEventSink(func(e axiom.Event) {
+			if e.Type == axiom.EventTypeCaseStart {
+				cfg.T().Cleanup(func() { cfg.Log(axiom.NewInfoLog("last cleanup")) })
+			}
+		})
+	}
+	runner := axiom.NewRunner(axiom.WithRunnerPlugins(onStart, Plugin(WithTrace(trace))))
 	var cfg *axiom.Config
 
 	runner.RunCase(t, axiom.NewCase(axiom.WithCaseName("case")), func(current *axiom.Config) {
@@ -30,7 +37,10 @@ func TestRecorder_ClosesOnTestingCleanup(t *testing.T) {
 	for _, event := range records[0].Events {
 		types = append(types, event.Type)
 	}
-	require.Equal(t, []axiom.EventType{axiom.EventTypeCaseStart, axiom.EventTypeLog, axiom.EventTypeCaseFinish}, types)
+	require.Equal(t, []axiom.EventType{
+		axiom.EventTypeCaseStart, axiom.EventTypeLog, axiom.EventTypeCaseFinish, axiom.EventTypeLog,
+	}, types)
+	assert.Equal(t, "last cleanup", records[0].Events[3].Message)
 }
 
 func TestRecorder_WithoutTestingT(t *testing.T) {
@@ -38,8 +48,6 @@ func TestRecorder_WithoutTestingT(t *testing.T) {
 	cfg := &axiom.Config{Runtime: axiom.NewRuntime()}
 	Plugin(WithTrace(trace))(cfg)
 
-	require.Len(t, cfg.Runtime.TestWraps, 1)
-	cfg.Runtime.TestWraps[0](func(*axiom.Config) {})(cfg)
 	cfg.Event(axiom.NewEvent(axiom.EventTypeLog))
 
 	records := trace.Snapshot()
@@ -69,16 +77,17 @@ func TestRecorder_ReleasesAttemptAfterOutput(t *testing.T) {
 	r := newRecorder(cfg, settings.Trace, newOutputWriter(settings))
 
 	r.observe(axiom.Event{Type: axiom.EventTypeLog, Message: "body"})
-	r.close()
-	r.observe(axiom.Event{Type: axiom.EventTypeLog, Message: "too late"})
+	r.observe(axiom.Event{Type: axiom.EventTypeCaseFinish})
+	r.observe(axiom.Event{Type: "case.retry"})
 	require.NotNil(t, r.record, "output still needs the events until native completion")
 
-	attempt := axiom.Attempt{Number: 1, Outcome: &axiom.AttemptOutcome{Status: axiom.AttemptPassed}}
+	attempt := axiom.Attempt{Number: 1, Outcome: &axiom.AttemptOutcome{Status: axiom.AttemptFailed}}
 	r.complete(attempt)
+	r.observe(axiom.Event{Type: axiom.EventTypeLog, Message: "too late"})
 	r.complete(attempt)
 
 	assert.Nil(t, r.record)
-	assert.Equal(t, "PASSED  login  ·  attempt #1\n└── log — body\n", printed.String())
+	assert.Equal(t, "FAILED  login  ·  attempt #1\n├── log — body\n└── case.retry\n", printed.String())
 }
 
 func TestRecorder_ConcurrentCompletion(t *testing.T) {
@@ -93,7 +102,6 @@ func TestRecorder_ConcurrentCompletion(t *testing.T) {
 			_ = trace.Snapshot()
 		})
 	}
-	workers.Go(r.close)
 	workers.Go(func() {
 		r.complete(axiom.Attempt{Outcome: &axiom.AttemptOutcome{Status: axiom.AttemptPassed}})
 	})

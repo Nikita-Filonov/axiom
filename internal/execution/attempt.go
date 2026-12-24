@@ -17,21 +17,20 @@ type attempt struct {
 
 	callbackReturned atomic.Bool
 
-	mu          sync.Mutex
-	startedAt   time.Time
-	cleanupAt   time.Time
-	finalResult *Result
+	mu        sync.Mutex
+	startedAt time.Time
+	cleanupAt time.Time
+	finalized bool
 }
 
 // attemptTeardownPanic distinguishes callback failures: body/before panics
 // become test failures, whereas after/release panics propagate.
 type attemptTeardownPanic struct{ value any }
 
-// run creates the native subtest and arranges completion observation.
-// It may return before a parallel attempt finishes; parent cleanup observes
-// that attempt's final result. Call run once per attempt.
-func (a *attempt) run(parent *testing.T) {
-	parent.Cleanup(a.finalize)
+// run reports whether to start another attempt. A suspended parallel attempt
+// can only publish its result later, during parent cleanup.
+func (a *attempt) run(parent *testing.T, canRetry bool) bool {
+	parent.Cleanup(func() { a.finalize(false) })
 
 	parent.Run(a.spec.Name, func(t *testing.T) {
 		a.t = t
@@ -54,12 +53,7 @@ func (a *attempt) run(parent *testing.T) {
 		a.execute(t)
 	})
 
-	// In a correctly scoped t.Run call the parent cannot return and resume a
-	// parallel child while this call is still running. A returned callback
-	// therefore means Run awaited native completion, including all cleanups.
-	if a.t == nil || a.callbackReturned.Load() {
-		a.finalize()
-	}
+	return a.finalize(canRetry)
 }
 
 func (a *attempt) execute(t *testing.T) {
@@ -131,7 +125,7 @@ func (a *attempt) teardown() {
 
 func (a *attempt) emit(event Event) {
 	a.mu.Lock()
-	if a.finalResult != nil {
+	if a.finalized {
 		a.mu.Unlock()
 		return
 	}

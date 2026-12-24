@@ -126,7 +126,7 @@ attempt finishes
 ├── passed or skipped   → stop
 └── failed
     ├── limit reached   → stop
-    └── attempts left   → case.retry → wait for Delay → prepare a fresh Config
+    └── attempts left   → case.retry → deliver outcome → wait for Delay → prepare a fresh Config
 ```
 
 - A [declarative skip](../skip), a filter exclusion or a native `-run` deselection stops retries.

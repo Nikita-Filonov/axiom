@@ -173,7 +173,7 @@ Use the event type to distinguish these decisions without parsing `Message`.
 | `resource.cache.hit`   | A lookup finds a value in the runner's resource cache.                        |
 | `resource.setup.wait`  | One caller joins an unfinished setup and waits for its result.                |
 | `resource.setup.retry` | A lookup starts a new setup after a failed or interrupted constructor.        |
-| `case.retry`           | The scheduler decides to retry after receiving the failed attempt's outcome.  |
+| `case.retry`           | The scheduler confirms a failed attempt will be retried.                      |
 
 Cache hits carry the fixture or resource name in `Name`, even if the requested Go type is wrong.
 Reading a cached error emits neither a cache hit nor a wait. Subscribe on the runner to observe
@@ -188,9 +188,9 @@ Next lookup   → resource.setup.retry → resource.setup.start → resource.set
 Later lookup  → resource.cache.hit
 ```
 
-`case.retry` carries the failed attempt's `Context`. It arrives after the attempt sinks run and
-before the [retry delay](../retry#lifecycle). The native test has finished. Do not use its
-`testing.T` in the callback.
+`case.retry` carries the failed attempt's `Context`. It arrives after native cleanup and before
+[attempt sinks](../execution#observe-final-attempts) receive the outcome. The native test has
+finished. Do not use its `testing.T` in the callback.
 
 #### Fact events
 

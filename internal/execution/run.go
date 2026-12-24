@@ -51,14 +51,11 @@ func (r runner) runAttempts(parent *testing.T, spec Spec, sequential bool) {
 		}
 
 		a := &attempt{spec: spec}
-		a.run(parent)
-
-		if number >= r.plan.MaxAttempts || !a.shouldRetry() {
+		retry := a.run(parent, number < r.plan.MaxAttempts)
+		if !retry {
 			return
 		}
 
-		// Only the scheduler knows that a completed attempt will be retried.
-		a.dispatch(Event{Type: AttemptRetryScheduled, Decision: spec.Decision})
 		spec = r.next(number + 1)
 	}
 }

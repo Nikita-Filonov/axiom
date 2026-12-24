@@ -50,7 +50,8 @@ type SinkEventAction func(e Event)
 // SinkAssertAction receives a structured Assert.
 type SinkAssertAction func(a Assert)
 
-// SinkAttemptAction receives an attempt after native completion or selection.
+// SinkAttemptAction receives the engine's last notification for an attempt.
+// It runs after native completion or selection and any [EventTypeCaseRetry].
 // It must be concurrency-safe and observational: treat the Attempt and its
 // Outcome as read-only; do not run test actions, call FailNow/SkipNow, or
 // register cleanup. The attempt's T has already finished and parallel results

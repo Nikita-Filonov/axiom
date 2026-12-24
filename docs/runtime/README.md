@@ -149,6 +149,9 @@ case.start event
     fixture cleanups (LIFO by default)
   TestWrap exit
 case.finish event
+  Native children and cleanup finish
+  case.retry event (only if another attempt is scheduled)
+Attempt sinks receive the final outcome
 ```
 
 For a declarative skip, `case.skip` replaces `case.start/finish`. TB decorators and `TestWrap` still run.
