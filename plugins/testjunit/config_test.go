@@ -12,7 +12,8 @@ import (
 func TestConfigAndNilReporter(t *testing.T) {
 	assert.Equal(t, "axiom", newConfig().SuiteName)
 	assert.Equal(t, "package", newConfig(WithSuiteName("package")).SuiteName)
-	assert.Equal(t, "last", newConfig(WithSuiteName("first"), WithSuiteName("last")).SuiteName)
+	options := []ConfigOption{WithSuiteName("first"), WithSuiteName("last")}
+	assert.Equal(t, "last", newConfig(options...).SuiteName)
 	for _, test := range []struct {
 		name string
 		fn   func()

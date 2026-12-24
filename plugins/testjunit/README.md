@@ -33,7 +33,7 @@ Axiom core and the Go standard library.
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testjunit@v0.8.0
+go get github.com/Nikita-Filonov/axiom@v1.25.0 github.com/Nikita-Filonov/axiom/plugins/testjunit@v0.9.0
 ```
 
 ---
@@ -118,7 +118,7 @@ Keep the original `go test` exit code. An interrupted run can leave a valid part
 
 ## Documentation
 
-- [Usage and migration](docs/USAGE.md) — options, automatic output, manual export and CI.
+- [Usage](docs/USAGE.md) — options, automatic output, manual export and CI.
 - [Lifecycle and concurrency](docs/LIFECYCLE.md) — publication, shared reporters, and output ownership.
 - [XML format](docs/FORMAT.md) — fields, retry semantics, and limitations.
 - [Runnable example](example_test.go) — explicit reporter export.

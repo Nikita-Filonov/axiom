@@ -11,7 +11,7 @@ import "github.com/Nikita-Filonov/axiom"
 // Constructing a plugin does not modify its Reporter. Outputs are registered
 // when the plugin is installed on a Config, even if its recorder already exists.
 // A nil Config or option panics.
-func Plugin(options ...Option) axiom.Plugin {
+func Plugin(options ...ConfigOption) axiom.Plugin {
 	settings := newConfig(options...)
 	output := newOutputWriter(settings)
 
@@ -19,16 +19,19 @@ func Plugin(options ...Option) axiom.Plugin {
 		if cfg == nil {
 			panic("testjunit: nil config")
 		}
+
 		reporter := settings.Reporter
 		reporter.addOutput(output)
 		if !markInstalled(cfg, reporter) {
 			return
 		}
+
 		current := &recorder{
 			cfg:       cfg,
 			reporter:  reporter,
 			suiteName: settings.SuiteName,
 		}
+
 		cfg.Runtime.EmitEventSink(current.observe)
 		cfg.Runtime.EmitAttemptSink(current.reconcile)
 	}

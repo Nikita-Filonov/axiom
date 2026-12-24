@@ -8,8 +8,8 @@ import (
 
 const defaultSuiteName = "axiom"
 
-// Option configures a Plugin installation.
-type Option func(*Config)
+// ConfigOption configures a Plugin installation.
+type ConfigOption func(*Config)
 
 // Config selects a collector, suite name, and optional incremental XML output.
 type Config struct {
@@ -19,7 +19,7 @@ type Config struct {
 	ErrorHandler func(error)
 }
 
-func newConfig(options ...Option) Config {
+func newConfig(options ...ConfigOption) Config {
 	c := Config{
 		SuiteName:    defaultSuiteName,
 		ErrorHandler: func(err error) { log.Print(err) },
@@ -48,7 +48,7 @@ func newConfig(options ...Option) Config {
 
 // WithReporter collects attempts in reporter. Without it, Plugin creates one
 // collector per Plugin call. Passing nil panics.
-func WithReporter(reporter *Reporter) Option {
+func WithReporter(reporter *Reporter) ConfigOption {
 	if reporter == nil {
 		panic("testjunit: nil reporter")
 	}
@@ -60,7 +60,7 @@ func WithReporter(reporter *Reporter) Option {
 // an attempt finishes. Each process and independent Reporter needs its own path.
 // The output is registered on plugin installation. Repeated registration of the
 // same path uses the first installed error handler.
-func WithOutputFile(path string) Option {
+func WithOutputFile(path string) ConfigOption {
 	if strings.TrimSpace(path) == "" {
 		panic("testjunit: empty output file")
 	}
@@ -70,13 +70,13 @@ func WithOutputFile(path string) Option {
 // WithErrorHandler replaces stderr logging of automatic output failures.
 // The handler runs without internal locks and may be called concurrently.
 // It should not fail or skip tests. Passing nil is rejected by Plugin.
-func WithErrorHandler(handler func(error)) Option {
+func WithErrorHandler(handler func(error)) ConfigOption {
 	return func(c *Config) { c.ErrorHandler = handler }
 }
 
 // WithSuiteName sets the suite name and classname for this Plugin's attempts.
 // An empty name panics.
-func WithSuiteName(name string) Option {
+func WithSuiteName(name string) ConfigOption {
 	if name == "" {
 		panic("testjunit: empty suite name")
 	}

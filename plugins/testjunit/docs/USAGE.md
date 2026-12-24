@@ -13,7 +13,6 @@ write errors in the test process.
 - [Options](#options)
 - [Explicit reporter](#explicit-reporter)
 - [CI configuration](#ci-configuration)
-- [Migration to v0.4.0](#migration-to-v040)
 
 ---
 
@@ -151,11 +150,16 @@ to enable automatic output when `JUNIT_RESULTS_DIR` is set.
 
 ```go
 func JUnitPlugin(suiteName, filename string) axiom.Plugin {
-	options := []testjunit.Option{testjunit.WithSuiteName(suiteName)}
-	if directory := os.Getenv("JUNIT_RESULTS_DIR"); directory != "" {
-		options = append(options, testjunit.WithOutputFile(filepath.Join(directory, filename)))
+	suite := testjunit.WithSuiteName(suiteName)
+	directory := os.Getenv("JUNIT_RESULTS_DIR")
+	if directory == "" {
+		return testjunit.Plugin(suite)
 	}
-	return testjunit.Plugin(options...)
+
+	return testjunit.Plugin(
+		suite,
+		testjunit.WithOutputFile(filepath.Join(directory, filename)),
+	)
 }
 ```
 
@@ -167,27 +171,3 @@ artifacts:
   reports:
     junit: junit-results/*.xml
 ```
-
----
-
-## Migration to v0.4.0
-
-Version `v0.4.0` moved the reporter argument into an option. Given an existing `reporter`,
-choose the registration that matches your export policy.
-
-```go
-// Before
-testjunit.Plugin(reporter, testjunit.WithSuiteName("auth"))
-
-// Keep explicit reporter access
-testjunit.Plugin(testjunit.WithReporter(reporter), testjunit.WithSuiteName("auth"))
-
-// Use automatic output only
-testjunit.Plugin(
-	testjunit.WithSuiteName("auth"),
-	testjunit.WithOutputFile("junit-results/auth.xml"),
-)
-```
-
-Remove manual final export only when stderr logging is the desired output-error policy.
-Attempt outcomes, retry representation, and XML fields are unchanged.
