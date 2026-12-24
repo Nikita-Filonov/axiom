@@ -357,7 +357,7 @@ func TestConfig_Setup_DoesNotCallStepHooks(t *testing.T) {
 	assert.False(t, called)
 }
 
-func TestConfig_Event_DelegatesAsIs(t *testing.T) {
+func TestConfig_Event_WithoutCaseOrAttempt(t *testing.T) {
 	var events []axiom.Event
 	cfg := &axiom.Config{
 		Runtime: axiom.NewRuntime(

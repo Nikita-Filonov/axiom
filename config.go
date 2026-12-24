@@ -74,8 +74,8 @@ func (c *Config) Log(l Log) {
 
 // Step executes fn as a named step through hooks and runtime wrappers, emitting
 // start, finish, and panic facts as appropriate.
-// Options supply invocation-local values to runtime wrappers; nested operations
-// do not inherit them. Hooks and events continue to receive the name only.
+// Options supply operation values to runtime wrappers for this call only.
+// Nested operations, hooks, and step events do not inherit these values.
 func (c *Config) Step(name string, fn func(), options ...OperationOption) {
 	operation := newOperation(name, options...)
 	c.Event(NewEvent(EventTypeStepStart, WithEventName(name)))
