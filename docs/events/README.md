@@ -12,15 +12,16 @@ logs, assertions and artefacts from one sink.
 - [Configuration](#configuration)
 - [Lifecycle](#lifecycle)
 - [Emitting events](#emitting-events)
+- [Typed attributes](#typed-attributes)
 
 ---
 
 ## Overview
 
-- **Default** — Axiom emits raw facts without calculating status, grouping retries or adding case metadata.
+- **Default** — each event records one fact. Events from a test attempt include its identity in `Event.Context`.
 - **Runner** — `WithRunnerRuntime` registers sinks for runner events and the cases it executes.
 - **Case** — `WithCaseRuntime` adds sinks for one case.
-- **Config** — `cfg.Event` emits an event. Read `cfg.Attempt` in a plugin to correlate events across retries.
+- **Config** — `cfg.Event` attaches the current case and attempt to a copy of the event.
 
 > **`case.finish` can precede child completion and native cleanup.** Use `WithRuntimeAttemptSink`
 > for [decisions and terminal outcomes](../execution).
@@ -29,7 +30,7 @@ logs, assertions and artefacts from one sink.
 
 ## Example
 
-The runner listens for the start and finish of each step. The test only needs to call `cfg.Step`.
+One runner sink prints the case name and attempt number alongside each step. The test only calls `cfg.Step`.
 
 ```go
 package example_test
@@ -52,7 +53,7 @@ func TestEventsExample(t *testing.T) {
 			axiom.WithRuntimeEventSink(func(e axiom.Event) {
 				switch e.Type {
 				case axiom.EventTypeStepStart, axiom.EventTypeStepFinish:
-					fmt.Println(e.Type, e.Name)
+					fmt.Printf("%s #%d %s %s\n", e.Context.CaseName, e.Context.Attempt, e.Type, e.Name)
 				}
 			}),
 		),
@@ -75,16 +76,17 @@ func TestEventsExample(t *testing.T) {
 **Expected result**
 
 ```text
-step.start create user
+registration #1 step.start create user
 created user
-step.finish create user
+registration #1 step.finish create user
 ```
 
 ---
 
 ## Configuration
 
-Use `NewEvent` to set the event type and optional fields. Attach the sink with `WithRuntimeEventSink`.
+Use `NewEvent` or a keyed literal such as `Event{Type: EventTypeLog}` to create an event.
+Attach the sink with `WithRuntimeEventSink`.
 
 ### Event shape
 
@@ -101,18 +103,40 @@ type Event struct {
 
 	// Message is optional payload for failures, panics, logs, asserts, and artefacts.
 	Message string
+
+	// Context identifies the case and attempt that emitted the event.
+	Context EventContext
+
+	// Attributes carries typed values for Go sinks. JSON omits this field.
+	Attributes EventAttributes
 }
 ```
 
 `NewEvent` defaults `Time` to the current RFC3339Nano timestamp. Override it with `WithEventTime`.
 Use `WithEventName` and `WithEventMessage` to set the optional fields.
 
+### Event context
+
+`cfg.Event` fills `e.Context` automatically, including for custom events. If you reuse an event, each
+call replaces the context on the copy sent to sinks. The original value stays unchanged.
+
+| Field      | JSON        | Meaning                                                  |
+|------------|-------------|----------------------------------------------------------|
+| `RunID`    | `run_id`    | Unique to one `RunCase` call, shared by all its retries. |
+| `CaseID`   | `case_id`   | Optional identifier from `cfg.Case.ID`.                  |
+| `Attempt`  | `attempt`   | Attempt number starting at 1. Planning uses 0.           |
+| `CaseName` | `case_name` | Name from `cfg.Case.Name` at the time of emission.       |
+
+`NewEvent` alone leaves the context empty. Runner and resource events also have an empty context,
+even when a test triggers resource setup. JSON omits empty fields and an empty `context` object.
+
 ---
 
 ## Lifecycle
 
 - Identify the fact by `Type`. There is no generic status field. Failures and panics have their own event types.
-- Group events from one `RunCase` call by `cfg.Attempt.RunID` and separate retries by `cfg.Attempt.Number`.
+- Group events by `e.Context.RunID`. Parallel runs can share the same `CaseID` and `CaseName`.
+- Match `e.Context.RunID` and `e.Context.Attempt` to `attempt.RunID` and `attempt.Number` in the terminal sink.
 - A consumer chooses which events to retain, filter or aggregate.
 
 ### Event types
@@ -190,7 +214,109 @@ Pass this option to `WithRunnerRuntime` or `WithCaseRuntime` to subscribe.
 
 ```go
 axiom.WithRuntimeEventSink(func(e axiom.Event) {
-	// Runtime sinks receive events exactly as emitted.
-	// Keep them, print them, export them, aggregate them, or ignore them.
+	// Only print events associated with a RunCase call.
+	if e.Context.RunID == "" {
+		return
+	}
+
+	fmt.Println(e.Context.RunID, e.Context.Attempt, e.Type, e.Name)
 })
 ```
+
+---
+
+## Typed attributes
+
+Define an `EventAttributeKey[T]` for each value the publisher and its Go sinks share.
+Group the values with `WithEventAttributes` and read them from `e.Attributes`.
+
+```go
+package example_test
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/Nikita-Filonov/axiom"
+)
+
+const httpResponse axiom.EventType = "http.response"
+
+var (
+	method     = axiom.NewEventAttributeKey[string]("http.method")
+	duration   = axiom.NewEventAttributeKey[time.Duration]("http.duration")
+	statusCode = axiom.NewEventAttributeKey[int]("http.status_code")
+)
+
+func printResponse(e axiom.Event) {
+	if e.Type != httpResponse {
+		return
+	}
+
+	// The publisher supplies all three attributes on every HTTP response.
+	fmt.Println(
+		e.Context.CaseName,
+		method.Get(e.Attributes),
+		e.Name,
+		statusCode.Get(e.Attributes),
+		duration.Get(e.Attributes),
+	)
+}
+
+func TestEventAttributesExample(t *testing.T) {
+
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
+	runner := axiom.NewRunner(
+		axiom.WithRunnerRuntime(axiom.WithRuntimeEventSink(printResponse)),
+	)
+
+	c := axiom.NewCase(axiom.WithCaseName("registration"))
+
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
+
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
+		cfg.Event(
+			axiom.NewEvent(
+				httpResponse,
+				axiom.WithEventName("/users"),
+				axiom.WithEventAttributes(
+					method.Value("POST"),
+					statusCode.Value(201),
+					duration.Value(150*time.Millisecond),
+				),
+			),
+		)
+	})
+}
+```
+
+**Expected result**
+
+```text
+registration POST /users 201 150ms
+```
+
+Use `TryGet` for optional attributes and `Get` for required ones.
+
+| Key method                 | Free function                                | Result                           |
+|----------------------------|----------------------------------------------|----------------------------------|
+| `key.Value(value)`         | `WithEventAttributeValue(key, value)`        | Option for `WithEventAttributes` |
+| `key.TryGet(e.Attributes)` | `GetEventAttributeValue(e.Attributes, key)`  | Value and presence flag          |
+| `key.Get(e.Attributes)`    | `MustEventAttributeValue(e.Attributes, key)` | Value, or panic when absent      |
+
+- **Identity** — keys match by name and Go type. `NewEventAttributeKey` panics on an empty name.
+- **Precedence** — repeated `WithEventAttributes` groups merge in order. The last value for a key wins,
+  including within one group. An empty group leaves existing values intact.
+- **Presence** — `TryGet` returns `true` for a stored zero value or `nil`. Reading or writing with a zero-value key panics.
+- **Scope** — attributes belong to one event. [Operation values](../runtime#operation-values) stay with their wrappers.
+- **Ownership** — adding a group to a copy of an event leaves the original attributes intact.
+  Maps, slices and pointers stored as values still share their underlying data.
+- **Comparison** — compare individual fields such as `Type` and `Context`. An `Event` contains a map,
+  so it cannot be compared with `==` or used as a map key.
+- **JSON** — `json.Marshal(event)` omits `Attributes`. To export a value, read it in the sink and add it to your report.

@@ -343,4 +343,5 @@ have independent operation storage. Shared payloads and callbacks still need app
 
 Use operation values for per-call information and `Config.Local` or `Config.Context` for attempt-level state.
 A plugin can capture its installation `cfg` when it needs that state. Operation values are delivered to wrappers.
-Hooks, logs, and events do not automatically receive them.
+Hooks, logs, and events do not automatically receive them. Use [typed event attributes](../events#typed-attributes)
+to pass values to event sinks.
