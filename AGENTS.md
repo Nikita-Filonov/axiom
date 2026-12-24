@@ -11,6 +11,7 @@ If there is no precedent, choose the simplest design that solves the current pro
 
 - [Axiom principles](#axiom-principles)
 - [Code structure](#code-structure)
+- [Plugin conventions](#plugin-conventions)
 - [Documentation](#documentation)
 - [Examples and checks](#examples-and-checks)
 
@@ -42,8 +43,28 @@ If there is no precedent, choose the simplest design that solves the current pro
 - Keep execution policy in the public package and native scheduling in `internal/execution`.
   [execution.go](execution.go) adapts between them. Core production code uses only the standard library and its
   own internal packages. Integrations belong in independently versioned modules under `plugins/`.
-- Keep plugins safe to install during planning and again on each attempt. Follow the
-  [plugin authoring guide](docs/plugins) for installation, registration and concurrency.
+
+## Plugin conventions
+
+Follow the [plugin authoring guide](docs/plugins) and the closest implementation in
+[teststats](plugins/teststats), [testjunit](plugins/testjunit) or [testtracing](plugins/testtracing).
+Use only the components the plugin needs.
+
+- **Configuration** — keep `Config`, `type ConfigOption func(*Config)`, `WithXxx` options, defaults and
+  validation in `config.go`. Use `newConfig(options ...ConfigOption) Config`. Export `NewConfig` when
+  callers also use the configuration independently. Apply options in order. The last value for a setting wins.
+  Keep third-party option types when forwarding them directly, as in [testallure](plugins/testallure).
+- **Registration** — in `plugin.go`, build `settings` and shared dependencies once per
+  `Plugin(options ...ConfigOption)` call. Register callbacks on each `cfg *axiom.Config`.
+  Installation runs during planning and on each attempt. Start external work in the owning callback.
+- **Identity** — keep local keys and duplicate registration checks in `installation.go`.
+  Document and test which settings apply when a runner and case install the same plugin.
+- **Recording** — isolate each attempt in `recorder.go`. Let the collector own shared storage and
+  synchronize access. Run user callbacks and output outside collector locks.
+- **Output** — coordinate automatic output in `output.go`. Keep file operations in `file.go` and
+  format-specific code in files such as `json.go` and `text.go`.
+- **Tests** — pair components with matching `*_test.go` files. Use `lifecycle_test.go` for interactions
+  across phases and `example_test.go` for a runnable public API example.
 
 ## Documentation
 
