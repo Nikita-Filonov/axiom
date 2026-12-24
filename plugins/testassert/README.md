@@ -19,8 +19,8 @@ Tests can describe checks through `cfg.Assert` and choose the assertion backend 
 
 - **Default** — Axiom emits assertion data. Installing `testassert` makes a failed check fail the active Go subtest.
 - **Runner** — register `testassert.Plugin()` with `WithRunnerPlugins` to check every case.
-- **Case** — use `WithCasePlugins` to enable the sink for one case.
-- **Config** — `cfg.Assert` sends the assertion type, values or error, and optional message to the sink.
+- **Case** — use `WithCasePlugins` to enable checks for one case.
+- **Config** — pass the assertion type, values or error and an optional message through `cfg.Assert`.
 
 > **A failed check lets the body continue.** Testify records the failure on the native test. The
 > attempt can still run later checks, hooks and cleanup.
@@ -125,10 +125,11 @@ non-boolean `Actual`, the plugin fails the check with a type diagnostic without 
 
 ## Lifecycle
 
-1. Each installation adds one assertion sink to the current [Runtime](../../docs/runtime).
-2. `cfg.Assert` emits the raw event, then calls the sinks in registration order.
-3. With an active subtest, `HandleAssert` calls the corresponding Testify assertion on its native
-   `*testing.T`. The sink ignores unknown assertion types and calls made without an active subtest.
+1. `cfg.Assert` emits the assertion event before the [runtime](../../docs/runtime) delivers
+   the check to each assertion plugin in registration order.
+2. Testify evaluates the check on the active Go subtest. The plugin ignores unknown assertion
+   types and assertions made without an active subtest.
+3. A failed check marks the subtest as failed and lets the body continue. The usual
+   [retry policy](../../docs/retry) applies.
 
-Install the plugin once per case to avoid duplicate checks. A failed attempt follows the usual
-[retry policy](../../docs/retry).
+Install the plugin once per case. Registering it on both the runner and the case checks each assertion twice.
