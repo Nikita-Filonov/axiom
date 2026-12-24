@@ -350,6 +350,68 @@ func TestResourceSetup_RetryAfterFailureSinkPanics(t *testing.T) {
 	assert.Equal(t, 2, calls)
 }
 
+func TestResourceSetup_InterruptedRetryReleasesWaiters(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		offline := errors.New("offline")
+		var calls int
+		build := func(*axiom.Runner) (int, func(), error) {
+			calls++
+			if calls == 1 {
+				return 0, nil, offline
+			}
+			return 42, nil, nil
+		}
+		db := axiom.DefineResource(
+			"db",
+			build,
+			axiom.WithResourceSetup(axiom.WithSetupFailure(axiom.SetupFailureModeRetry)),
+		)
+
+		var events []axiom.Event
+		interrupt := make(chan struct{})
+		sink := func(e axiom.Event) {
+			events = append(events, e)
+			if e.Type == axiom.EventTypeResourceSetupRetry && interrupt != nil {
+				<-interrupt
+				panic("retry interrupted")
+			}
+		}
+		runner := axiom.NewRunner(
+			axiom.WithRunnerResources(db),
+			axiom.WithRunnerRuntime(axiom.WithRuntimeEventSink(sink)),
+		)
+
+		_, err := db.TryGet(runner)
+		require.ErrorIs(t, err, offline)
+
+		go func() {
+			assert.PanicsWithValue(t, "retry interrupted", func() { db.Get(runner) })
+		}()
+		synctest.Wait()
+		go func() {
+			_, err := db.TryGet(runner)
+			assert.EqualError(t, err, `resource "db" setup aborted`)
+		}()
+		synctest.Wait()
+		close(interrupt)
+		synctest.Wait()
+
+		interrupt = nil
+		assert.Equal(t, 1, calls, "the interrupted retry never reached the constructor")
+		assert.Equal(t, 42, db.Get(runner))
+		assert.Equal(t, 2, calls)
+		requireEventTypes(t, events,
+			axiom.EventTypeResourceSetupStart,
+			axiom.EventTypeResourceSetupFailed,
+			axiom.EventTypeResourceSetupRetry,
+			axiom.EventTypeResourceSetupWait,
+			axiom.EventTypeResourceSetupRetry,
+			axiom.EventTypeResourceSetupStart,
+			axiom.EventTypeResourceSetupFinish,
+		)
+	})
+}
+
 func TestResourceSetup_CopyAndJoin(t *testing.T) {
 	baseErr := errors.New("base offline")
 	otherErr := errors.New("replacement offline")

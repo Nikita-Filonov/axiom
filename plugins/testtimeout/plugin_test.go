@@ -12,6 +12,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestPlugin_ReadsEnvironmentAtConstruction(t *testing.T) {
+	t.Setenv(AxiomTestTimeout, "0s")
+	options := []ConfigOption{WithTimeout(time.Minute), ConfigFromEnv()}
+	disabled := Plugin(options...)
+
+	t.Setenv(AxiomTestTimeout, "1s")
+	enabled := Plugin(options...)
+
+	cfg := &axiom.Config{}
+	disabled(cfg)
+	assert.Empty(t, cfg.Runtime.TestWraps)
+	enabled(cfg)
+	assert.Len(t, cfg.Runtime.TestWraps, 1)
+}
+
 func TestPlugin_NoTimeout_DoesNotWrap(t *testing.T) {
 	cfg := &axiom.Config{}
 

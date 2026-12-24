@@ -355,6 +355,7 @@ func TestExecution_RetryKeepsInvocationIDAcrossAttempts(t *testing.T) {
 		{name: "sequential", parallel: "0"},
 		{name: "parallel", parallel: "1"},
 		{name: "parallel enabled only on attempts", parallel: "attempt"},
+		{name: "parallel enabled only during planning", parallel: "planning"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			output, err := runCaseExecutionHelper(
@@ -388,8 +389,8 @@ func TestExecution_RetryIdentityHelperProcess(t *testing.T) {
 					order = append(order, e.Type.String())
 				}
 			}),
-			axiom.WithRuntimeAttemptSink(func(axiom.Attempt) {
-				order = append(order, "outcome")
+			axiom.WithRuntimeAttemptSink(func(attempt axiom.Attempt) {
+				order = append(order, string(attempt.Outcome.Status))
 			}),
 		),
 		axiom.WithRunnerPlugins(func(cfg *axiom.Config) {
@@ -401,18 +402,23 @@ func TestExecution_RetryIdentityHelperProcess(t *testing.T) {
 			})
 		}),
 	}
-	switch os.Getenv("AXIOM_EXECUTION_PARALLEL") {
+	mode := os.Getenv("AXIOM_EXECUTION_PARALLEL")
+	switch mode {
 	case "1":
 		runnerOptions = append(runnerOptions, axiom.WithRunnerParallel(axiom.WithParallelEnabled()))
 	case "attempt":
 		runnerOptions = append(runnerOptions, axiom.WithRunnerPlugins(func(cfg *axiom.Config) {
-			if cfg.Attempt.Number > 0 {
-				cfg.Parallel = axiom.NewParallel(axiom.WithParallelEnabled())
-			}
+			cfg.Parallel.Enabled = cfg.Attempt.Number > 0
+		}))
+	case "planning":
+		runnerOptions = append(runnerOptions, axiom.WithRunnerPlugins(func(cfg *axiom.Config) {
+			cfg.Parallel.Enabled = cfg.Attempt.Number == 0
 		}))
 	}
 
+	var suspended bool
 	t.Cleanup(func() {
+		require.Equal(t, mode == "1" || mode == "planning", suspended, "only parallel runs suspend")
 		require.Len(t, pluginConfigs, 3, "planning config and two attempt configs")
 		require.Len(t, actionAttempts, 2)
 		require.Len(t, wrappers, 2, "one chain per attempt, none during planning")
@@ -421,8 +427,8 @@ func TestExecution_RetryIdentityHelperProcess(t *testing.T) {
 		runID := pluginConfigs[0].Attempt.RunID
 		require.NotEmpty(t, runID)
 		require.Equal(t, []string{
-			"case.start", "case.finish", "case.retry", "outcome",
-			"case.start", "case.finish", "outcome",
+			"case.start", "case.finish", "cleanup", "case.retry", "failed",
+			"case.start", "case.finish", "cleanup", "passed",
 		}, order)
 		require.Equal(t, axiom.EventContext{RunID: runID, Attempt: 1}, events[0].Context)
 		require.Equal(t, events[0].Context, events[2].Context, "retry identifies the failed attempt")
@@ -449,10 +455,14 @@ func TestExecution_RetryIdentityHelperProcess(t *testing.T) {
 
 	axiom.NewRunner(runnerOptions...).RunCase(t, axiom.NewCase(), func(cfg *axiom.Config) {
 		actionAttempts = append(actionAttempts, cfg.Attempt)
-		if cfg.Attempt.Number == 1 {
-			cfg.T().Error("fail the first attempt")
-		}
+		cfg.T().Cleanup(func() {
+			order = append(order, "cleanup")
+			if cfg.Attempt.Number == 1 {
+				cfg.T().Error("fail the first attempt during cleanup")
+			}
+		})
 	})
+	suspended = len(actionAttempts) == 0
 }
 
 func TestExecution_PluginSkipOnFirstAttemptStopsRetries(t *testing.T) {

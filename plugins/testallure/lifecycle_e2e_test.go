@@ -126,10 +126,21 @@ func TestPlugin_AssertionFailureRecordsMessageAndStack(t *testing.T) {
 	require.NotNil(t, result.Steps[0].StatusDetails)
 	assert.Contains(t, result.Steps[0].StatusDetails.Message, "values must match")
 
-	require.Len(t, result.Steps[0].Attachments, 1)
-	attachment := result.Steps[0].Attachments[0]
+	require.Len(t, result.Steps[0].Attachments, 2)
+	assert.Equal(t, "response", result.Steps[0].Attachments[0].Name)
+	attachment := result.Steps[0].Attachments[1]
 	assert.Equal(t, "Stacktrace", attachment.Name)
 	assert.Equal(t, "text/plain", attachment.Type)
+}
+
+func TestPlugin_WithoutAttachmentsKeepsAssertionStacks(t *testing.T) {
+	results := runLifecycleProbe(t, "assert-without-artefacts", true)
+	require.Len(t, results, 1)
+	result := results[0]
+	assert.Equal(t, model.StatusFailed, result.Status)
+	assertResultStep(t, result, "compare values", model.StatusFailed)
+	require.Len(t, result.Steps[0].Attachments, 1)
+	assert.Equal(t, "Stacktrace", result.Steps[0].Attachments[0].Name)
 }
 
 func TestPlugin_PanicInsideStepWritesBrokenStep(t *testing.T) {
@@ -228,6 +239,8 @@ func TestPlugin_LifecycleProbe(t *testing.T) {
 		runFixtureSetupFailProbe(t)
 	case "assert-fail":
 		runAssertFailProbe(t)
+	case "assert-without-artefacts":
+		runAssertFailProbe(t, testallure.WithoutAttachments())
 	case "step-panic":
 		runStepPanicProbe(t)
 	case "runtime-skip":
@@ -383,9 +396,9 @@ func runFixtureSetupFailProbe(t *testing.T) {
 	})
 }
 
-func runAssertFailProbe(t *testing.T) {
+func runAssertFailProbe(t *testing.T, options ...testallure.ConfigOption) {
 	runner := axiom.NewRunner(
-		axiom.WithRunnerPlugins(testallure.Plugin()),
+		axiom.WithRunnerPlugins(testallure.Plugin(options...)),
 	)
 	testCase := axiom.NewCase(
 		axiom.WithCaseID("ASSERT-FAIL-1"),
@@ -393,7 +406,9 @@ func runAssertFailProbe(t *testing.T) {
 	)
 
 	runner.RunCase(t, testCase, func(cfg *axiom.Config) {
+		cfg.Context.Data = map[string]any{"owner": "payments"}
 		cfg.Step("compare values", func() {
+			cfg.Artefact(axiom.NewTextArtefact("response", "actual-value"))
 			assertions := require.New(testallure.T(cfg))
 			assertions.Equal("expected-value", "actual-value", "values must match")
 		})

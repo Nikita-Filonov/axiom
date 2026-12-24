@@ -80,6 +80,25 @@ func checkEventAttributeValue[T any](t *testing.T, value T) {
 	assert.Equal(t, value, key.Get(event.Attributes))
 }
 
+func TestEventAttributes_NilOverrideKeepsTheKey(t *testing.T) {
+	value := axiom.NewEventAttributeKey[any]("response")
+	text := axiom.NewEventAttributeKey[string]("response")
+	original := axiom.NewEvent(
+		"http.response",
+		axiom.WithEventAttributes(value.Value(201), text.Value("Created")),
+	)
+
+	updated := original
+	clearValue := axiom.WithEventAttributes(value.Value(nil))
+	clearValue(&updated)
+
+	got, ok := value.TryGet(updated.Attributes)
+	assert.True(t, ok)
+	assert.Nil(t, got)
+	assert.Equal(t, "Created", text.Get(updated.Attributes))
+	assert.Equal(t, 201, value.Get(original.Attributes))
+}
+
 func TestEventAttributes_SinksReceiveIndependentCopies(t *testing.T) {
 	code := axiom.NewEventAttributeKey[int]("http.status_code")
 	event := axiom.NewEvent("http.response", axiom.WithEventAttributes(code.Value(201)))

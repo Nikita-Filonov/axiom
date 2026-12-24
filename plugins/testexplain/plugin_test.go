@@ -73,12 +73,23 @@ func TestPlugin_RecordsRealAttemptAfterCasePlugins(t *testing.T) {
 		axiom.WithCaseName("recorded attempt"),
 		axiom.WithCasePlugins(func(cfg *axiom.Config) {
 			cfg.Meta.Epic = "set by case plugin"
+			cfg.Runtime.EmitTBWrap(explainTBWrap)
+			cfg.Runtime.EmitAttemptSink(explainAttemptSink)
 		}),
 	)
 	runner.RunCase(t, c, func(cfg *axiom.Config) {})
 
 	snapshots := explainer.Snapshot()
 	require.Len(t, snapshots, 1)
-	require.Equal(t, "recorded attempt", snapshots[0].Case.Name)
-	require.Equal(t, "set by case plugin", snapshots[0].Meta.Epic)
+	snapshot := snapshots[0]
+	require.Equal(t, "recorded attempt", snapshot.Case.Name)
+	require.Equal(t, "set by case plugin", snapshot.Meta.Epic)
+
+	// Callbacks installed by a plugin belong only to the merged runtime.
+	require.Equal(t, 1, snapshot.Runtime.TBWraps.Count)
+	require.Equal(t, 1, snapshot.Runtime.AttemptSinks.Count)
+	require.Zero(t, snapshot.Case.Runtime.TBWraps.Count)
+	require.Zero(t, snapshot.Case.Runtime.AttemptSinks.Count)
+	require.Zero(t, snapshot.Runner.Runtime.TBWraps.Count)
+	require.Zero(t, snapshot.Runner.Runtime.AttemptSinks.Count)
 }

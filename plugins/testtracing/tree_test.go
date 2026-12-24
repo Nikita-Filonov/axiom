@@ -29,6 +29,7 @@ func TestTrace_Trees(t *testing.T) {
 		cfg.Setup("prepare", func() { db.Get(cfg) })
 		cfg.Step("request", func() {
 			cfg.Step("request", func() {
+				db.Get(cfg)
 				cfg.Event(axiom.NewEvent("http.response", axiom.WithEventMessage("201")))
 			})
 			cfg.Assert(axiom.NewEqualAssert(201, 201, "status code"))
@@ -64,7 +65,10 @@ func TestTrace_Trees(t *testing.T) {
 	assert.Equal(t, "request", step.Name)
 	require.Len(t, step.Children, 3)
 	assert.Equal(t, "request", step.Children[0].Name)
-	assert.Equal(t, []testtracing.Node{{Kind: "http.response", Message: "201"}}, step.Children[0].Children)
+	assert.Equal(t, []testtracing.Node{
+		{Kind: "fixture.cache.hit", Name: "db"},
+		{Kind: "http.response", Message: "201"},
+	}, step.Children[0].Children)
 	assert.Equal(t, testtracing.Node{Kind: "assert", Name: "equal", Message: "status code"}, step.Children[1])
 	assert.Equal(t, testtracing.Node{Kind: "artefact", Name: "text", Message: "response"}, step.Children[2])
 	assert.Equal(t, "teardown", tree.Children[2].Kind)

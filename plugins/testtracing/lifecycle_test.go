@@ -18,6 +18,12 @@ import (
 )
 
 func TestPlugin_RunnerAndCaseInstallation(t *testing.T) {
+	requestID := axiom.NewEventAttributeKey[string]("request.id")
+	event := axiom.NewEvent(
+		axiom.EventTypeLog,
+		axiom.WithEventMessage("body"),
+		axiom.WithEventAttributes(requestID.Value("shared")),
+	)
 	for _, parallel := range []bool{false, true} {
 		t.Run(fmt.Sprintf("parallel=%t", parallel), func(t *testing.T) {
 			trace := testtracing.NewTrace()
@@ -32,7 +38,6 @@ func TestPlugin_RunnerAndCaseInstallation(t *testing.T) {
 						axiom.WithCaseName(fmt.Sprintf("case-%d", i)),
 						axiom.WithCasePlugins(plugin),
 					), func(cfg *axiom.Config) {
-						event := axiom.Event{Type: axiom.EventTypeLog, Message: "body"}
 						cfg.Event(event)
 						cfg.Event(event)
 						cfg.T().Cleanup(func() {
@@ -48,9 +53,14 @@ func TestPlugin_RunnerAndCaseInstallation(t *testing.T) {
 				assert.NotContains(t, seen, record.Case.Name)
 				seen[record.Case.Name] = true
 				require.Len(t, record.Events, 5)
+				want := axiom.EventContext{RunID: record.Attempt.RunID, CaseName: record.Case.Name, Attempt: 1}
+				for _, emitted := range record.Events {
+					assert.Equal(t, want, emitted.Context)
+				}
 				assert.Equal(t, axiom.EventTypeCaseStart, record.Events[0].Type)
 				assert.Equal(t, axiom.EventTypeLog, record.Events[1].Type)
 				assert.Equal(t, "body", record.Events[1].Message)
+				assert.Equal(t, "shared", requestID.Get(record.Events[1].Attributes))
 				assert.Equal(t, record.Events[1], record.Events[2])
 				assert.Equal(t, axiom.EventTypeCaseFinish, record.Events[3].Type)
 				assert.Equal(t, axiom.EventTypeLog, record.Events[4].Type)

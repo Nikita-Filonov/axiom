@@ -8,6 +8,25 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestPlugin_ReadsEnvironmentAtConstruction(t *testing.T) {
+	t.Setenv(testquarantine.AxiomTestQuarantineRun, "true")
+	options := []testquarantine.ConfigOption{
+		testquarantine.WithReason("unstable"),
+		testquarantine.ConfigFromEnv(),
+	}
+	run := testquarantine.Plugin(options...)
+
+	t.Setenv(testquarantine.AxiomTestQuarantineRun, "false")
+	skip := testquarantine.Plugin(options...)
+
+	cfg := &axiom.Config{Meta: axiom.Meta{Tags: []string{"quarantine"}}}
+	run(cfg)
+	assert.False(t, cfg.Skip.Enabled)
+	skip(cfg)
+	assert.True(t, cfg.Skip.Enabled)
+	assert.Equal(t, "quarantined: unstable", cfg.Skip.Reason)
+}
+
 func TestPlugin_LastMatchingRuleSetsTheReason(t *testing.T) {
 	cfg := &axiom.Config{Meta: axiom.Meta{Tags: []string{"quarantine"}}}
 

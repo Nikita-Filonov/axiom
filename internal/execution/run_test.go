@@ -72,6 +72,37 @@ func TestEngineAttemptLifecycle(t *testing.T) {
 	assert.Len(t, completed, 1)
 }
 
+func TestEngineWrapperSkipsBeforeCallingNext(t *testing.T) {
+	var native *testing.T
+	var order []string
+	unexpected := func() { t.Error("lifecycle ran despite the wrapper skipping the attempt") }
+	spec := Spec{
+		Name:     "wrapped",
+		Decision: Decision{Kind: DecisionRun},
+		Bind:     func(t *testing.T) { native = t },
+		Lifecycle: Lifecycle{
+			Around: func(func()) {
+				native.Cleanup(func() { order = append(order, "cleanup") })
+				native.Skip("dependency unavailable")
+			},
+			Before:  unexpected,
+			Body:    unexpected,
+			After:   unexpected,
+			Release: unexpected,
+		},
+		Observer: Observer{
+			OnEvent: func(e Event) { order = append(order, string(e.Type)) },
+			OnComplete: func(r Result) {
+				order = append(order, string(r.Outcome.Status))
+			},
+		},
+	}
+
+	Run(t, Plan{MaxAttempts: 2, Prepare: func(PrepareContext) Spec { return spec }})
+
+	assert.Equal(t, []string{"attempt.started", "attempt.execution.finished", "cleanup", "skipped"}, order)
+}
+
 func TestEngineSelectionBranches(t *testing.T) {
 	for _, kind := range []DecisionKind{DecisionSkip, DecisionExclude} {
 		t.Run(string(kind), func(t *testing.T) {
@@ -285,13 +316,14 @@ func TestEnginePreparesRetriesLazily(t *testing.T) {
 func TestEngineNativeOutcomes(t *testing.T) {
 	for _, mode := range []string{
 		"cleanup", "cleanup-panic", "child", "runtime-skip", "fail-skip", "policy-skip-fail",
-		"panic", "retry", "filter", "concurrent", "suspended",
+		"panic", "retry", "retry-exclude", "retry-filter", "filter", "concurrent", "suspended",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "events.json")
 			pattern := "^TestEngineProbe$"
-			if mode == "filter" {
-				pattern += "/selected$"
+			if mode == "filter" || mode == "retry-filter" {
+				// Match Go's #NN suffix too if a retry accidentally reuses the first name.
+				pattern += "/^selected"
 			}
 			args := []string{"-test.run=" + pattern}
 			// Share Go's coverage directory so subprocess-only failure paths
@@ -330,14 +362,27 @@ func TestEngineNativeOutcomes(t *testing.T) {
 			switch mode {
 			case "cleanup", "child", "fail-skip", "panic":
 				assert.Equal(t, 2, retries)
-			case "retry":
+			case "retry", "retry-exclude", "retry-filter":
 				assert.Equal(t, 1, retries)
 			default:
 				assert.Zero(t, retries)
 			}
 
 			last := snapshot.Results[len(snapshot.Results)-1]
-			if mode == "filter" {
+			if mode == "retry-exclude" || mode == "retry-filter" {
+				require.Len(t, snapshot.Results, 2)
+				assert.Equal(t, AttemptFailed, snapshot.Results[0].Outcome.Status)
+				require.Len(t, snapshot.Events, 3, "only the failed attempt emits events")
+				assert.Equal(t, AttemptStarted, snapshot.Events[0].Type)
+				assert.Equal(t, AttemptExecutionFinished, snapshot.Events[1].Type)
+				assert.Equal(t, AttemptRetryScheduled, snapshot.Events[2].Type)
+			}
+			switch mode {
+			case "retry-exclude":
+				assert.Equal(t, ResultExcluded, last.Kind)
+				assert.Nil(t, last.Outcome)
+				return
+			case "filter", "retry-filter":
 				assert.Equal(t, ResultNotSelected, last.Kind)
 				assert.Nil(t, last.Outcome)
 				return
@@ -446,11 +491,16 @@ func TestEngineProbe(t *testing.T) {
 			},
 			Observer: observer,
 		}
-		if mode == "retry" && ctx.Number > 1 {
-			spec.Decision = Decision{
-				Kind:   DecisionSkip,
-				Reason: "disabled after failure",
+		if ctx.Number > 1 {
+			switch mode {
+			case "retry":
+				spec.Decision = Decision{Kind: DecisionSkip, Reason: "disabled after failure"}
+			case "retry-exclude":
+				spec.Decision = Decision{Kind: DecisionExclude, Reason: "filtered after failure"}
 			}
+		}
+		if mode == "retry-filter" && ctx.Number == 1 {
+			spec.Name = "selected"
 		}
 		if mode == "policy-skip-fail" {
 			spec.Decision = Decision{
@@ -497,7 +547,7 @@ func runProbeBody(native *testing.T, mode string) {
 		native.SkipNow()
 	case "panic":
 		panic("body panic")
-	case "retry":
+	case "retry", "retry-exclude", "retry-filter":
 		native.Error("first failure")
 	case "suspended":
 		native.Parallel()

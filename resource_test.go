@@ -669,7 +669,11 @@ func TestGetResource_NilCleanup_DoesNotRegisterAnything(t *testing.T) {
 
 func TestGetResource_CachedWrongType_ReturnsError(t *testing.T) {
 	calls := 0
+	var events []axiom.Event
 	runner := axiom.NewRunner(
+		axiom.WithRunnerRuntime(axiom.WithRuntimeEventSink(func(e axiom.Event) {
+			events = append(events, e)
+		})),
 		axiom.WithRunnerResource("x", func(r *axiom.Runner) (any, func(), error) {
 			calls++
 			return "X", nil, nil
@@ -685,6 +689,11 @@ func TestGetResource_CachedWrongType_ReturnsError(t *testing.T) {
 	assert.Contains(t, err.Error(), "unexpected type")
 
 	assert.Equal(t, 1, calls, "cached lookup with wrong type must not re-run the factory")
+	requireEventTypes(t, events,
+		axiom.EventTypeResourceSetupStart,
+		axiom.EventTypeResourceSetupFinish,
+		axiom.EventTypeResourceCacheHit,
+	)
 }
 
 func TestGetResource_ConcurrentWaiters_AllSeeSameValue(t *testing.T) {

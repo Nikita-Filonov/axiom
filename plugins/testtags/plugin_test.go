@@ -8,6 +8,22 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestPlugin_ReadsEnvironmentAtConstruction(t *testing.T) {
+	t.Setenv(testtags.AxiomTestTagsInclude, "api")
+	t.Setenv(testtags.AxiomTestTagsExclude, "")
+	options := []testtags.ConfigOption{testtags.ConfigFromEnv()}
+	include := testtags.Plugin(options...)
+
+	t.Setenv(testtags.AxiomTestTagsExclude, "api")
+	exclude := testtags.Plugin(options...)
+
+	cfg := &axiom.Config{Meta: axiom.Meta{Tags: []string{"api"}}}
+	include(cfg)
+	assert.NotEqual(t, axiom.DecisionExclude, cfg.Attempt.Decision.Kind)
+	exclude(cfg)
+	assert.Equal(t, axiom.DecisionExclude, cfg.Attempt.Decision.Kind)
+}
+
 func TestPlugin_FiltersKeepTheFirstExclusion(t *testing.T) {
 	cfg := &axiom.Config{Meta: axiom.Meta{Tags: []string{"slow"}}}
 	include := testtags.Plugin(testtags.WithConfigInclude("smoke"))
