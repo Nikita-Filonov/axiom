@@ -144,12 +144,12 @@ Runner-level skip is inherited. A Case can replace it or explicitly disable it w
 
 #### Filter exclusion
 
-A filtering plugin excludes a case during installation.
+A filtering plugin can check for a matching label value with the standard library's `slices.Contains`.
 
 ```go
 func SuiteFilter(suite string) axiom.Plugin {
 	return func(cfg *axiom.Config) {
-		if cfg.Meta.Labels["suite"] != suite {
+		if !slices.Contains(cfg.Meta.Labels["suite"], suite) {
 			cfg.Attempt.Exclude("suite does not match")
 		}
 	}

@@ -16,7 +16,7 @@ select a subset of cases in CI or group the results by feature.
 
 ## Overview
 
-- **Default** — severity is `SeverityNormal`. Tags, issues, test cases and labels are empty.
+- **Default** — severity is `SeverityNormal`. Tags, links, issues, test cases and labels are empty.
 - **Runner** — `WithRunnerMeta` sets shared values such as the team, epic and platform.
 - **Case** — `WithCaseMeta` overrides individual fields and adds tags, links and labels.
 - **Config** — `cfg.Meta` contains the merged metadata for this attempt.
@@ -27,8 +27,7 @@ select a subset of cases in CI or group the results by feature.
 
 ## Example
 
-The runner describes the authentication tests. The login case changes the owner and severity,
-adds a smoke tag and keeps the runner's team label.
+The login case inherits the runner's team label, identifies two components and links to their API guide.
 
 ```go
 package example_test
@@ -69,7 +68,12 @@ func TestMetaExample(t *testing.T) {
 			axiom.WithMetaStory("valid login flow"),
 			axiom.WithMetaTag("smoke"),
 			axiom.WithMetaLayer("api"),
-			axiom.WithMetaLabel("component", "auth-service"),
+			axiom.WithMetaLabel("component", "login", "sessions"),
+			axiom.WithMetaLink(axiom.Link{
+				URL:  "https://example.com/auth",
+				Name: "Authentication API",
+				Type: "link",
+			}),
 			axiom.WithMetaSeverity(axiom.SeverityBlocker), // overrides Runner severity
 		),
 	)
@@ -90,6 +94,7 @@ func TestMetaExample(t *testing.T) {
 		fmt.Println("Severity:", meta.Severity)
 		fmt.Println("Tags:", meta.Tags)
 		fmt.Println("Labels:", meta.Labels)
+		fmt.Println("API guide:", meta.Links[0].URL)
 
 		cfg.Step("validate", func() {
 			fmt.Println("validating...")
@@ -100,13 +105,14 @@ func TestMetaExample(t *testing.T) {
 
 **Expected result**
 
-| Field                   | Value in `cfg.Meta`                      |
-|-------------------------|------------------------------------------|
-| Epic, feature, platform | `authentication`, `login`, `backend`     |
-| Owner, severity         | `auth-team`, `blocker`                   |
-| Story, layer            | `valid login flow`, `api`                |
-| Tags                    | `[regression smoke]`                     |
-| Labels                  | `team=backend`, `component=auth-service` |
+| Field                   | Value in `cfg.Meta`                            |
+|-------------------------|------------------------------------------------|
+| Epic, feature, platform | `authentication`, `login`, `backend`           |
+| Owner, severity         | `auth-team`, `blocker`                         |
+| Story, layer            | `valid login flow`, `api`                      |
+| Tags                    | `[regression smoke]`                           |
+| Labels                  | `team=[backend]`, `component=[login sessions]` |
+| API guide               | `https://example.com/auth`                     |
 
 ---
 
@@ -121,15 +127,18 @@ Both `WithRunnerMeta` and `WithCaseMeta` accept the same options.
 | `WithMetaOwner`, `WithMetaPlatform`, `WithMetaLayer`       | Identify the team, platform and test layer.                                                           |
 | `WithMetaSeverity`                                         | Choose `SeverityBlocker`, `SeverityCritical`, `SeverityNormal`, `SeverityMinor` or `SeverityTrivial`. |
 | `WithMetaTag`, `WithMetaTags`                              | Attach one or more tags.                                                                              |
-| `WithMetaLabel`, `WithMetaLabels`                          | Attach key/value pairs.                                                                               |
+| `WithMetaLabel`, `WithMetaLabels`                          | Set ordered values for one key or supply a `map[string][]string`.                                     |
+| `WithMetaLink`, `WithMetaLinks`                            | Add external links with a URL, display name and type.                                                 |
 | `WithMetaIssue`, `WithMetaIssues`                          | Reference tracked issues.                                                                             |
 | `WithMetaTestCase`, `WithMetaTestCases`                    | Reference external test cases.                                                                        |
 
 ### Merge semantics
 
 - **Single values** — a non-empty case value replaces the runner value.
-- **Tags, issues and test cases** — append case entries after runner entries, keeping duplicates.
-- **Labels** — merge by key. The case wins when both set the same key.
+- **Tags, links, issues and test cases** — append case entries after runner entries, keeping duplicates.
+- **Labels** — the last setting for each key replaces its entire list. Other keys are inherited.
+  Use `WithMetaLabel("component", "login", "sessions")` to keep both values in order.
+  Use `WithMetaLabel("component")` to clear the inherited values.
 
 ---
 
