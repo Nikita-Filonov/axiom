@@ -3,8 +3,13 @@ package testlogger_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
+	"os"
+	"os/exec"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Nikita-Filonov/axiom"
 	"github.com/Nikita-Filonov/axiom/plugins/testlogger"
@@ -149,4 +154,107 @@ func TestPlugin_FilteredOperationsStillRun(t *testing.T) {
 
 	assert.Equal(t, []string{"open", "send", "close"}, actions)
 	assert.Empty(t, output.String())
+}
+
+func TestLoggerFactory_FirstLogFromOuterWrapper(t *testing.T) {
+	var output bytes.Buffer
+	var calls int
+	factory := func(cfg *axiom.Config) *slog.Logger {
+		calls++
+		assert.Same(t, cfg.SubT, cfg.T())
+		return slog.New(slog.NewTextHandler(&output, nil))
+	}
+	outer := func(next axiom.TestAction) axiom.TestAction {
+		return func(cfg *axiom.Config) {
+			assert.Zero(t, calls)
+			cfg.Log(axiom.NewInfoLog("before"))
+			assert.Contains(t, output.String(), "msg=before")
+			next(cfg)
+		}
+	}
+
+	runner := axiom.NewRunner(
+		axiom.WithRunnerRuntime(axiom.WithRuntimeTestWrap(outer)),
+		axiom.WithRunnerPlugins(testlogger.Plugin(testlogger.WithLoggerFactory(factory))),
+	)
+	runner.RunCase(t, axiom.NewCase(axiom.WithCaseName("early log")), func(cfg *axiom.Config) {
+		cfg.Log(axiom.NewInfoLog("body"))
+	})
+
+	assert.Equal(t, 1, calls)
+	assert.Contains(t, output.String(), "msg=body")
+}
+
+func TestLoggerFactory_ParallelCasesAndSilentAttempts(t *testing.T) {
+	var calls, cleanups atomic.Int64
+	factory := func(cfg *axiom.Config) *slog.Logger {
+		calls.Add(1)
+		current := cfg.T()
+		assert.NotSame(t, cfg.RootT, current)
+
+		var output bytes.Buffer
+		current.Cleanup(func() {
+			cleanups.Add(1)
+			assert.Contains(current, output.String(), "msg="+cfg.Case.Name+" operation=step")
+			assert.Equal(current, 1, bytes.Count(output.Bytes(), []byte("operation=step")))
+		})
+		return slog.New(slog.NewTextHandler(&output, nil))
+	}
+
+	const count = 8
+	plugin := testlogger.Plugin(testlogger.WithLoggerFactory(factory), testlogger.WithStepLogs())
+	t.Run("suite", func(t *testing.T) {
+		runner := axiom.NewRunner(
+			axiom.WithRunnerPlugins(plugin),
+			axiom.WithRunnerParallel(axiom.WithParallelEnabled()),
+		)
+		runner.RunCase(t, axiom.NewCase(axiom.WithCaseName("silent")), func(cfg *axiom.Config) {
+			cfg.Setup("open", func() {})
+		})
+		for i := range count {
+			c := axiom.NewCase(axiom.WithCaseName(fmt.Sprintf("case-%d", i)))
+			runner.RunCase(t, c, func(cfg *axiom.Config) {
+				cfg.Step(cfg.Case.Name, func() {})
+			})
+		}
+	})
+
+	assert.EqualValues(t, count, calls.Load())
+	assert.EqualValues(t, count, cleanups.Load())
+}
+
+func TestLoggerFactory_RetryOutput(t *testing.T) {
+	// Run the intentional first-attempt failure in a separate test process.
+	const child = "AXIOM_LOGGER_RETRY_PROBE"
+	if os.Getenv(child) == "1" {
+		factory := func(cfg *axiom.Config) *slog.Logger {
+			output := slog.NewTextHandler(cfg.T().Output(), nil)
+			return slog.New(output).With("attempt", cfg.Attempt.Number)
+		}
+		runner := axiom.NewRunner(
+			axiom.WithRunnerRetry(axiom.WithRetryTimes(2)),
+			axiom.WithRunnerPlugins(testlogger.Plugin(testlogger.WithLoggerFactory(factory))),
+		)
+		runner.RunCase(t, axiom.NewCase(axiom.WithCaseName("retry")), func(cfg *axiom.Config) {
+			cfg.Log(axiom.NewInfoLog("started"))
+			if cfg.Attempt.Number == 1 {
+				cfg.T().Fail()
+			}
+		})
+		return
+	}
+
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestLoggerFactory_RetryOutput$", "-test.v")
+	cmd.Env = append(os.Environ(), child+"=1")
+	output, err := cmd.CombinedOutput()
+	require.Error(t, err, "Go reports the first attempt as failed")
+	require.NoError(t, ctx.Err())
+	assert.NotContains(t, string(output), "DATA RACE")
+	assert.NotContains(t, string(output), "panic:")
+	assert.Equal(t, 1, bytes.Count(output, []byte("msg=started attempt=1")), string(output))
+	assert.Equal(t, 1, bytes.Count(output, []byte("msg=started attempt=2")), string(output))
 }

@@ -25,7 +25,7 @@
 // operation names at Info. [WithArtefactLogs] includes the full text and
 // JSON contents of artefacts at Debug.
 //
-// The logger is shared across test attempts. Its handler must support
-// concurrent calls. The caller owns the handler and output, including any
-// flushing or closing.
+// Use [WithLogger] to share one logger or [WithLoggerFactory] to create
+// a logger per attempt, for example to write to cfg.T().Output(). Handlers
+// must support concurrent calls. The caller owns flushing and closing outputs.
 package testlogger
