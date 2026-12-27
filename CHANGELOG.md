@@ -5,6 +5,17 @@ versions and plugin versions are independent. The first core release in this per
 
 ## Core versions
 
+### v1.27.0 — 2026-12-27
+
+- **Breaking change for [metadata](docs/meta)** — `Meta.Labels` and `WithMetaLabels` now use
+  `map[string][]string`. Change `"team": "qa"` to `"team": {"qa"}` in map literals and iterate over
+  each key's values when reading labels. Existing `WithMetaLabel("team", "qa")` calls still work.
+  The function type is now `func(string, ...string) MetaOption`.
+- Set multiple values in order with `WithMetaLabel("component", "login", "sessions")`. A later setting
+  replaces all values for that key. Use `WithMetaLabel("component")` to clear inherited values.
+- Added `Meta.Links`, `WithMetaLink` and `WithMetaLinks` for external references. Each `Link` has a URL
+  and an optional name and type. Runner links come before case links. Use named fields in `Meta` literals.
+
 ### v1.26.0 — 2026-12-24
 
 - `Config.Event` now fills [`EventContext`](docs/events/README.md#event-context) on each event sent to sinks.
@@ -246,6 +257,18 @@ Plugin releases using these wrappers must depend on a core release with the Oper
 - Added explicit parallel settings so a case can override a runner's parallel default, including disabling it.
 
 ## Independently versioned plugins
+
+### testallure — Unreleased
+
+- Update alongside the core. Each [label value](plugins/testallure/docs/CONFIGURATION.md#case-metadata)
+  appears separately in the report. Custom links follow issue and test case links.
+
+### teststats — Unreleased
+
+- **Breaking change for [JSON files](plugins/teststats/docs/JSON-FORMAT.md)** — attempts and runs now use
+  `schema_version: 2`. Update readers to accept the optional `meta.links` field and an array for every
+  label, including single values. `Load` skips v1 attempts and reports them in `LoadResult.Issues`.
+  To migrate saved files, change `"team": "qa"` to `"team": ["qa"]` for each label and set `schema_version` to `2`.
 
 ### testallure v0.49.0 — 2026-12-24
 
