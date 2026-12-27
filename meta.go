@@ -1,5 +1,7 @@
 package axiom
 
+import "slices"
+
 // Severity classifies a case for reporting and filtering.
 type Severity string
 
@@ -12,9 +14,15 @@ const (
 	SeverityTrivial  Severity = "trivial"
 )
 
-// Meta holds descriptive test metadata. During a Runner and Case merge,
-// nonempty scalar Case fields override Runner fields, list fields append, and
-// Case labels replace Runner labels with the same key.
+// Link references an external resource. Reporters interpret Name and Type.
+type Link struct {
+	URL  string
+	Name string
+	Type string
+}
+
+// Meta holds descriptive test metadata. Nonempty scalar Case fields override
+// Runner fields, lists append, and each Case label replaces all values for its key.
 type Meta struct {
 	Epic        string
 	Tags        []string
@@ -22,8 +30,9 @@ type Meta struct {
 	Suite       string
 	Story       string
 	Layer       string
+	Links       []Link
 	Issues      []string
-	Labels      map[string]string
+	Labels      map[string][]string
 	Feature     string
 	Platform    string
 	Severity    Severity
@@ -105,6 +114,16 @@ func WithMetaTags(tags ...string) MetaOption {
 	return func(m *Meta) { m.Tags = append(m.Tags, tags...) }
 }
 
+// WithMetaLink appends one external link.
+func WithMetaLink(link Link) MetaOption {
+	return WithMetaLinks(link)
+}
+
+// WithMetaLinks appends external links in the supplied order.
+func WithMetaLinks(links ...Link) MetaOption {
+	return func(m *Meta) { m.Links = append(m.Links, links...) }
+}
+
 // WithMetaIssue appends one issue reference.
 func WithMetaIssue(issue string) MetaOption {
 	return func(m *Meta) { m.Issues = append(m.Issues, issue) }
@@ -115,26 +134,15 @@ func WithMetaIssues(issues ...string) MetaOption {
 	return func(m *Meta) { m.Issues = append(m.Issues, issues...) }
 }
 
-// WithMetaLabel sets one label, replacing an existing value for key.
-func WithMetaLabel(key, value string) MetaOption {
-	return func(m *Meta) {
-		if m.Labels == nil {
-			m.Labels = map[string]string{}
-		}
-		m.Labels[key] = value
-	}
+// WithMetaLabel replaces all values for key in the supplied order.
+// Passing no values clears the inherited values for that key.
+func WithMetaLabel(key string, values ...string) MetaOption {
+	return WithMetaLabels(map[string][]string{key: values})
 }
 
-// WithMetaLabels copies labels into Meta, replacing matching keys.
-func WithMetaLabels(labels map[string]string) MetaOption {
-	return func(m *Meta) {
-		if m.Labels == nil {
-			m.Labels = map[string]string{}
-		}
-		for k, v := range labels {
-			m.Labels[k] = v
-		}
-	}
+// WithMetaLabels copies each list of values into Meta, replacing matching keys.
+func WithMetaLabels(labels map[string][]string) MetaOption {
+	return func(m *Meta) { m.Labels = mergeLabels(m.Labels, labels) }
 }
 
 // WithMetaTestCase appends one external test case reference.
@@ -147,35 +155,25 @@ func WithMetaTestCases(testCases []string) MetaOption {
 	return func(m *Meta) { m.TestCases = append(m.TestCases, testCases...) }
 }
 
-// Copy returns a Meta value with independent slices and labels map.
-func (m *Meta) Copy() Meta {
-	result := Meta{
-		Epic:        m.Epic,
-		Owner:       m.Owner,
-		Suite:       m.Suite,
-		Story:       m.Story,
-		Layer:       m.Layer,
-		Feature:     m.Feature,
-		Platform:    m.Platform,
-		Severity:    m.Severity,
-		SubSuite:    m.SubSuite,
-		ParentSuite: m.ParentSuite,
+func mergeLabels(dst, src map[string][]string) map[string][]string {
+	if dst == nil {
+		dst = make(map[string][]string, len(src))
 	}
+	for key, values := range src {
+		dst[key] = slices.Clone(values)
+	}
+	return dst
+}
 
-	if m.Tags != nil {
-		result.Tags = append([]string{}, m.Tags...)
-	}
-	if m.Issues != nil {
-		result.Issues = append([]string{}, m.Issues...)
-	}
-	if m.TestCases != nil {
-		result.TestCases = append([]string{}, m.TestCases...)
-	}
+// Copy returns independent collections, including each label's values.
+func (m *Meta) Copy() Meta {
+	result := *m
+	result.Tags = slices.Clone(m.Tags)
+	result.Links = slices.Clone(m.Links)
+	result.Issues = slices.Clone(m.Issues)
+	result.TestCases = slices.Clone(m.TestCases)
 	if m.Labels != nil {
-		result.Labels = make(map[string]string, len(m.Labels))
-		for k, v := range m.Labels {
-			result.Labels[k] = v
-		}
+		result.Labels = mergeLabels(nil, m.Labels)
 	}
 
 	return result
@@ -218,16 +216,12 @@ func (m *Meta) Join(other Meta) Meta {
 	}
 
 	result.Tags = append(result.Tags, other.Tags...)
+	result.Links = append(result.Links, other.Links...)
 	result.Issues = append(result.Issues, other.Issues...)
 	result.TestCases = append(result.TestCases, other.TestCases...)
 
 	if len(other.Labels) > 0 {
-		if result.Labels == nil {
-			result.Labels = make(map[string]string, len(other.Labels))
-		}
-		for k, v := range other.Labels {
-			result.Labels[k] = v
-		}
+		result.Labels = mergeLabels(result.Labels, other.Labels)
 	}
 
 	return result
@@ -238,11 +232,14 @@ func (m *Meta) Normalize() {
 	if m.Tags == nil {
 		m.Tags = []string{}
 	}
+	if m.Links == nil {
+		m.Links = []Link{}
+	}
 	if m.Issues == nil {
 		m.Issues = []string{}
 	}
 	if m.Labels == nil {
-		m.Labels = map[string]string{}
+		m.Labels = map[string][]string{}
 	}
 	if m.Severity == "" {
 		m.Severity = SeverityNormal

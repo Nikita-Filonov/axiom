@@ -369,7 +369,7 @@ func TestCaseCopy_DeepCopyMutableFields(t *testing.T) {
 	cloned.Meta.Tags[0] = "changed"
 	cloned.Meta.Issues[0] = "ISSUE-2"
 	cloned.Meta.TestCases[0] = "TC-2"
-	cloned.Meta.Labels["owner"] = "team-b"
+	cloned.Meta.Labels["owner"][0] = "team-b"
 	cloned.Context.Data["k"] = "v2"
 	cloned.Plugins = append(cloned.Plugins, func(cfg *axiom.Config) {})
 	cloned.Hooks.BeforeTest = append(cloned.Hooks.BeforeTest, func(cfg *axiom.Config) {})
@@ -382,7 +382,7 @@ func TestCaseCopy_DeepCopyMutableFields(t *testing.T) {
 	assert.Equal(t, "smoke", base.Meta.Tags[0])
 	assert.Equal(t, "ISSUE-1", base.Meta.Issues[0])
 	assert.Equal(t, "TC-1", base.Meta.TestCases[0])
-	assert.Equal(t, "team-a", base.Meta.Labels["owner"])
+	assert.Equal(t, []string{"team-a"}, base.Meta.Labels["owner"])
 	assert.Equal(t, "v", base.Context.Data["k"])
 	assert.Len(t, base.Plugins, 1)
 	assert.Len(t, base.Hooks.BeforeTest, 1)
