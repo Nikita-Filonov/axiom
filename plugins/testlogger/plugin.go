@@ -5,14 +5,13 @@ import "github.com/Nikita-Filonov/axiom"
 // Plugin forwards cfg.Log to slog using the current cfg.Context.Raw. By default
 // it writes text to stdout at Debug and above. Operation and artefact logs are
 // opt-in. Repeating a logging option does not duplicate records.
-// Options apply in order when Plugin is called. The last logger wins.
-// A nil option or nil final logger panics. Installations share the logger
-// and forward records independently.
+// Options apply once, in order. A nil option or nil final logger or factory
+// panics. Each installation forwards records independently.
 func Plugin(options ...ConfigOption) axiom.Plugin {
 	settings := newConfig(options...)
 
 	return func(cfg *axiom.Config) {
-		h := newHandler(cfg, settings.Logger)
+		h := newHandler(cfg, settings)
 
 		cfg.Runtime.EmitLogSink(h.handleLog)
 
