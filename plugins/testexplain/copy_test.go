@@ -44,11 +44,11 @@ func TestExplainerSnapshot_ClonesRunnerAndCaseDetails(t *testing.T) {
 	require.Equal(t, []string{"case", "runner"}, explanation.Fixtures)
 	require.Equal(t, []string{"a", "z"}, explanation.Runner.Context.DataKeys)
 
-	joined.Meta.Labels["owner"] = "changed runner"
-	c.Meta.Labels["owner"] = "changed case"
+	joined.Meta.Labels["owner"][0] = "changed runner"
+	c.Meta.Labels["owner"][0] = "changed case"
 	delete(joined.Fixtures.Registry, "runner")
-	require.Equal(t, "runner", explanation.Runner.Meta.Labels["owner"])
-	require.Equal(t, "case", explanation.Case.Meta.Labels["owner"])
+	require.Equal(t, []string{"runner"}, explanation.Runner.Meta.Labels["owner"])
+	require.Equal(t, []string{"case"}, explanation.Case.Meta.Labels["owner"])
 	require.Equal(t, []string{"runner"}, explanation.Runner.Fixtures)
 
 	explainer := testexplain.NewExplainer()
@@ -56,9 +56,9 @@ func TestExplainerSnapshot_ClonesRunnerAndCaseDetails(t *testing.T) {
 	expected, err := json.Marshal(explainer.Snapshot())
 	require.NoError(t, err)
 
-	explanation.Meta.Labels["owner"] = "changed"
-	explanation.Runner.Parent.Meta.Labels["owner"] = "changed"
-	explanation.Case.Meta.Labels["owner"] = "changed"
+	explanation.Meta.Labels["owner"][0] = "changed"
+	explanation.Runner.Parent.Meta.Labels["owner"][0] = "changed"
+	explanation.Case.Meta.Labels["owner"][0] = "changed"
 	explanation.Context.DataKeys[0] = "changed"
 	explanation.Runner.Fixtures[0] = "changed"
 	explanation.Case.Fixtures[0] = "changed"
@@ -69,9 +69,9 @@ func TestExplainerSnapshot_ClonesRunnerAndCaseDetails(t *testing.T) {
 	explanation.Plugins.Runner.Names[0] = "changed"
 
 	snapshot := explainer.Snapshot()
-	snapshot[0].Runner.Meta.Labels["owner"] = "changed again"
-	snapshot[0].Case.Meta.Labels["owner"] = "changed again"
-	snapshot[0].Runner.Parent.Meta.Labels["owner"] = "changed again"
+	snapshot[0].Runner.Meta.Labels["owner"][0] = "changed again"
+	snapshot[0].Case.Meta.Labels["owner"][0] = "changed again"
+	snapshot[0].Runner.Parent.Meta.Labels["owner"][0] = "changed again"
 	snapshot[0].Case.Context.DataKeys[0] = "changed again"
 	snapshot[0].Case.Plugins.Names[0] = "changed again"
 	snapshot[0].Case.Hooks.BeforeTest.Names[0] = "changed again"

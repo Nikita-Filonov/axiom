@@ -70,12 +70,33 @@ func TestNewMeta_WithOptions(t *testing.T) {
 	assert.Equal(t, []string{"prod"}, m.Labels["env"])
 }
 
-func TestWithMetaLabels_InitializesLabels(t *testing.T) {
+func TestWithMetaLabels_SetsEveryKey(t *testing.T) {
+	labels := map[string][]string{
+		"env":  {"prod"},
+		"team": {"payments", "auth"},
+	}
+
+	m := axiom.NewMeta(axiom.WithMetaLabels(labels))
+
+	assert.Equal(t, labels, m.Labels)
+}
+
+func TestWithMetaLabel_PreservesOrderAndDuplicates(t *testing.T) {
+	m := axiom.NewMeta(axiom.WithMetaLabel("jira", "B", "A", "A", "B"))
+
+	assert.Equal(t, []string{"B", "A", "A", "B"}, m.Labels["jira"])
+}
+
+func TestWithMetaLinks_AppendsInOptionOrder(t *testing.T) {
+	api := axiom.Link{URL: "https://example.com/api"}
+	guide := axiom.Link{URL: "https://example.com/guide"}
+
 	m := axiom.NewMeta(
-		axiom.WithMetaLabels(map[string][]string{"env": {"prod"}}),
+		axiom.WithMetaLink(api),
+		axiom.WithMetaLinks(guide, api),
 	)
 
-	assert.Equal(t, map[string][]string{"env": {"prod"}}, m.Labels)
+	assert.Equal(t, []axiom.Link{api, guide, api}, m.Links)
 }
 
 func TestMetaLabelValuesAreIndependent(t *testing.T) {
@@ -342,6 +363,7 @@ func TestMetaCopy_DeepCopyCollections(t *testing.T) {
 		Epic:      "E",
 		Owner:     "team-a",
 		Tags:      []string{"a"},
+		Links:     []axiom.Link{{URL: "https://example.com/api"}},
 		Issues:    []string{"i"},
 		TestCases: []string{"tc"},
 		Labels:    map[string][]string{"owner": {"team-a"}},
@@ -349,11 +371,13 @@ func TestMetaCopy_DeepCopyCollections(t *testing.T) {
 
 	cp := m.Copy()
 	cp.Tags[0] = "b"
+	cp.Links[0].URL = "https://example.com/other"
 	cp.Issues[0] = "j"
 	cp.TestCases[0] = "tc2"
 	cp.Labels["owner"][0] = "team-b"
 
 	assert.Equal(t, "a", m.Tags[0])
+	assert.Equal(t, "https://example.com/api", m.Links[0].URL)
 	assert.Equal(t, "i", m.Issues[0])
 	assert.Equal(t, "tc", m.TestCases[0])
 	assert.Equal(t, []string{"team-a"}, m.Labels["owner"])

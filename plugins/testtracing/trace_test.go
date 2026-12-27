@@ -30,16 +30,16 @@ func TestTrace_SnapshotCopiesRecords(t *testing.T) {
 
 	snapshot := trace.Snapshot()
 	snapshot[0].Case.Name = "changed"
-	snapshot[0].Case.Meta.Labels["case"] = "changed"
+	snapshot[0].Case.Meta.Labels["case"][0] = "changed"
 	snapshot[0].Meta.Epic = "changed"
-	snapshot[0].Meta.Labels["k"] = "changed"
+	snapshot[0].Meta.Labels["k"][0] = "changed"
 	snapshot[0].Events[0].Type = axiom.EventTypeAssert
 
 	again := trace.Snapshot()
 	require.Equal(t, "case", again[0].Case.Name)
-	require.Equal(t, "value", again[0].Case.Meta.Labels["case"])
+	require.Equal(t, []string{"value"}, again[0].Case.Meta.Labels["case"])
 	require.Equal(t, "epic", again[0].Meta.Epic)
-	require.Equal(t, "v", again[0].Meta.Labels["k"])
+	require.Equal(t, []string{"v"}, again[0].Meta.Labels["k"])
 	require.Equal(t, axiom.EventTypeLog, again[0].Events[0].Type)
 }
 
