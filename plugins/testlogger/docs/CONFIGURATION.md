@@ -55,8 +55,7 @@ error. The timestamp varies.
 ## Per-attempt logger
 
 Use `WithLoggerFactory` to send logs to the current Go subtest and attach its attempt number.
-This example uses the [development version](../README.md#installation). Save it as
-`output_test.go` and run `go test -v -count=1 output_test.go`.
+Save this example as `output_test.go` and run `go test -v -count=1 output_test.go`.
 
 ```go
 package example_test
@@ -108,7 +107,7 @@ On a retry, [first use](LIFECYCLE.md#first-use) creates a logger for the new sub
 ## Steps and artefacts
 
 In the [basic example](../README.md#example), replace the runner and the test body with the
-fragments below. These options require the [development version](../README.md#installation).
+fragments below.
 
 ```go
 plugin := testlogger.Plugin(

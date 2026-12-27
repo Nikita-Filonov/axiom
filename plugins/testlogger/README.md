@@ -33,10 +33,8 @@ Optionally log step, setup and teardown names or include artefacts.
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.27.0 github.com/Nikita-Filonov/axiom/plugins/testlogger@v0.41.0
+go get github.com/Nikita-Filonov/axiom@v1.27.0 github.com/Nikita-Filonov/axiom/plugins/testlogger@v0.42.0
 ```
-
-The pinned release supports `Plugin()` and `WithLogger`. The factory and optional logs require the development version.
 
 ---
 

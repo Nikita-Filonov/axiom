@@ -258,6 +258,18 @@ Plugin releases using these wrappers must depend on a core release with the Oper
 
 ## Independently versioned plugins
 
+### testlogger v0.42.0 — 2026-12-28
+
+- Added [`WithLoggerFactory`](plugins/testlogger/docs/CONFIGURATION.md#per-attempt-logger) to create a logger
+  on first use in each attempt. Use `cfg.T().Output()` to write to the current subtest. The last of
+  `WithLogger` and `WithLoggerFactory` wins.
+- Added `WithStepLogs()`, `WithSetupLogs()` and `WithTeardownLogs()` to log operation names at Info.
+  [`WithArtefactLogs()`](plugins/testlogger/docs/CONFIGURATION.md#steps-and-artefacts) logs metadata and the
+  full text or JSON payload at Debug. All four options are independent and off by default.
+- **Breaking change for `testlogger.Config`** — replace positional literals such as `testlogger.Config{logger}`
+  with `testlogger.Config{Logger: logger}`. The new `LoggerFactory` field makes the struct non-comparable.
+  Compare individual settings and use a separate identifier for map keys.
+
 ### testallure v0.50.0 — 2026-12-27
 
 - Updated the minimum Axiom core dependency to `v1.27.0`.
@@ -786,7 +798,7 @@ Plugin releases using these wrappers must depend on a core release with the Oper
 ### Plugin release index
 
 The table shows the first plugin version since 2026-03-26 and the latest version
-documented here as of 2026-12-27. Plugin versions are independent of the core version.
+documented here as of 2026-12-28. Plugin versions are independent of the core version.
 
 | Plugin           | First version in period | Latest version     |
 |------------------|-------------------------|--------------------|
@@ -797,7 +809,7 @@ documented here as of 2026-12-27. Plugin versions are independent of the core ve
 | `testflags`      | `v0.1.0`                | `v0.14.0`          |
 | `testjunit`      | `v0.1.0`                | `v0.11.0`          |
 | `testleaks`      | `v0.1.0`                | `v0.10.0`          |
-| `testlogger`     | `v0.12.0`               | `v0.41.0`          |
+| `testlogger`     | `v0.12.0`               | `v0.42.0`          |
 | `testotel`       | `v0.1.0`                | `v0.11.0`          |
 | `testquarantine` | `v0.1.0`                | `v0.21.0`          |
 | `teststats`      | `v0.13.0`               | `v0.44.0`          |
