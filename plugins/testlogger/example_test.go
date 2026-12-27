@@ -9,16 +9,18 @@ import (
 	"github.com/Nikita-Filonov/axiom/plugins/testlogger"
 )
 
+func omitTime(_ []string, attr slog.Attr) slog.Attr {
+	if attr.Key == slog.TimeKey {
+		return slog.Attr{}
+	}
+	return attr
+}
+
 func ExampleWithLogger() {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{
-		Level: slog.LevelInfo,
-		ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
-			if attr.Key == slog.TimeKey {
-				return slog.Attr{}
-			}
-			return attr
-		},
+		Level:       slog.LevelInfo,
+		ReplaceAttr: omitTime,
 	})).With("service", "payments")
 
 	cfg := &axiom.Config{}
@@ -27,4 +29,27 @@ func ExampleWithLogger() {
 	cfg.Log(axiom.NewInfoLog("request sent"))
 	fmt.Print(output.String())
 	// Output: {"level":"INFO","msg":"request sent","service":"payments"}
+}
+
+func ExampleWithStepLogs() {
+	var output bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{
+		Level:       slog.LevelDebug,
+		ReplaceAttr: omitTime,
+	}))
+
+	cfg := &axiom.Config{}
+	testlogger.Plugin(
+		testlogger.WithLogger(logger),
+		testlogger.WithStepLogs(),
+		testlogger.WithArtefactLogs(),
+	)(cfg)
+
+	cfg.Step("Read status", func() {
+		cfg.Artefact(axiom.NewTextArtefact("status", "ready"))
+	})
+	fmt.Print(output.String())
+	// Output:
+	// level=INFO msg="Read status" operation=step
+	// level=DEBUG msg=ready artefact=status type=text bytes=5
 }

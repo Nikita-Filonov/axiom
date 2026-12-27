@@ -20,6 +20,35 @@ func TestPlugin_InvalidOptions(t *testing.T) {
 	})
 }
 
+func TestPlugin_OptionalLogsAreIndependent(t *testing.T) {
+	tests := []struct {
+		name   string
+		option testlogger.ConfigOption
+		want   string
+	}{
+		{"step", testlogger.WithStepLogs(), "level=INFO msg=send operation=step"},
+		{"setup", testlogger.WithSetupLogs(), "level=INFO msg=open operation=setup"},
+		{"teardown", testlogger.WithTeardownLogs(), "level=INFO msg=close operation=teardown"},
+		{"artefact", testlogger.WithArtefactLogs(), "level=DEBUG msg=ok artefact=body type=text bytes=2"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var output bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			cfg := &axiom.Config{}
+			testlogger.Plugin(testlogger.WithLogger(logger), tt.option, tt.option)(cfg)
+
+			cfg.Setup("open", func() {})
+			cfg.Step("send", func() { cfg.Artefact(axiom.NewTextArtefact("body", "ok")) })
+			cfg.Teardown("close", func() {})
+
+			assert.Equal(t, 1, bytes.Count(output.Bytes(), []byte("\n")))
+			assert.Contains(t, output.String(), tt.want)
+		})
+	}
+}
+
 func TestPlugin_LastLoggerWinsAndOptionsRunOnce(t *testing.T) {
 	var first, second bytes.Buffer
 	firstLogger := slog.New(slog.NewTextHandler(&first, nil))

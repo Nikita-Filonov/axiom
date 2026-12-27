@@ -1,7 +1,7 @@
 # 📘 Logger Plugin (`testlogger`)
 
 `testlogger` forwards [Axiom logs](../../docs/log) to Go's `log/slog`.
-Use the default text handler or supply the logger your application already uses.
+Choose whether to include steps, setup, teardown and artefacts.
 
 ---
 
@@ -17,7 +17,7 @@ Use the default text handler or supply the logger your application already uses.
 
 ## Overview
 
-- **Default** — log to standard output in text format, including debug messages.
+- **Default** — write only `cfg.Log` messages to standard output in text format, including debug messages.
 - **Runner** — register `testlogger.Plugin()` with `WithRunnerPlugins` for all cases.
 - **Case** — use `WithCasePlugins` to enable logging for a single case.
 - **Config** — `cfg.Log` sends each message to the logger with the current `cfg.Context.Raw`.
@@ -34,6 +34,8 @@ Axiom and the plugin are versioned independently. Run this command from your Go 
 ```sh
 go get github.com/Nikita-Filonov/axiom@v1.27.0 github.com/Nikita-Filonov/axiom/plugins/testlogger@v0.41.0
 ```
+
+The pinned release supports `Plugin()` and `WithLogger`. Operation and artefact logging require the development version.
 
 ---
 
@@ -88,14 +90,32 @@ level=DEBUG msg="preparing request"
 
 ## Configuration
 
-`Plugin` takes a `WithLogger` option. The handler controls the destination, format, filtering and attributes.
+The logger's handler controls the destination, format and filtering.
 
 ### Usage
 
-- Call `testlogger.Plugin()` for the default text logger.
-- Pass `testlogger.WithLogger(slog.Default())` to use the process default logger.
-- Options run once, in order, when `Plugin` is called. The last logger wins.
-- A nil option or a nil final logger causes a panic.
+| Option               | Default        | Behavior                                                    |
+|----------------------|----------------|-------------------------------------------------------------|
+| `WithLogger(logger)` | Text on stdout | Use the supplied `*slog.Logger`.                            |
+| `WithStepLogs()`     | Off            | Log step names at Info with `operation=step`.               |
+| `WithSetupLogs()`    | Off            | Log setup names at Info with `operation=setup`.             |
+| `WithTeardownLogs()` | Off            | Log teardown names at Info with `operation=teardown`.       |
+| `WithArtefactLogs()` | Off            | Log artefacts at Debug with `artefact`, `type` and `bytes`. |
+
+Options run in order when `Plugin` is called. The last logger wins. Repeating an option in one
+installation never duplicates records. A nil option or nil final logger causes a panic.
+
+To log steps and their artefacts while keeping setup and teardown quiet, register this plugin.
+
+```go
+plugin := testlogger.Plugin(
+	testlogger.WithStepLogs(),
+	testlogger.WithArtefactLogs(),
+)
+```
+
+> `WithArtefactLogs()` writes the full text or JSON payload as the message. Redact sensitive data
+> before calling `cfg.Artefact`. Binary and unknown types include only the name, type and byte count.
 
 ### Custom logger
 
@@ -124,8 +144,12 @@ For the example above, only `starting test` reaches this handler. Its JSON recor
 
 1. Each `cfg.Log` call forwards the message with the current [`cfg.Context.Raw`](../../docs/config)
    and the corresponding `slog` level.
-2. Attempts share the logger. Its handler must support concurrent calls from parallel cases.
-3. The caller owns the output. Flush custom handlers and close files after all attempts finish.
+2. Each enabled operation logs its name immediately before the logger calls the next wrapper or action.
+   For steps this happens after `BeforeStep`. If an earlier wrapper skips the call, the logger sees no operation.
+3. Operation and artefact records go directly to the logger. Other plugins receive the original Axiom
+   events and artefacts without additional `cfg.Log` calls.
+4. Attempts share the logger. Its handler must support concurrent calls from parallel cases.
+5. The caller owns the output. Flush custom handlers and close files after all attempts finish.
 
 ### Log levels and context
 
@@ -142,6 +166,6 @@ Use `testlogger.MapLevel` to apply the same mapping in your own code.
 A `Fatal` log maps to `slog.LevelError`. Logging it neither stops nor fails the test.
 
 Each record uses the current `cfg.Context.Raw`. Custom handlers can read its values, including during cleanup after
-cancellation. Test and step attributes are not added automatically.
+cancellation. Ordinary `cfg.Log` messages have no automatic test or step attributes.
 
-See the [runnable example](example_test.go) for a custom logger.
+See the [runnable examples](example_test.go) for custom logging and a step with an artefact.

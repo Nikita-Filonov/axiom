@@ -2,18 +2,31 @@ package testlogger
 
 import "github.com/Nikita-Filonov/axiom"
 
-// Plugin forwards Axiom logs to a slog logger using the current cfg.Context.Raw.
-// By default it writes text to stdout at Debug level and above. Options apply
-// once, in order, when Plugin is called; the last logger wins. Nil options or a
-// nil configured logger panic. The logger is shared across installations and
-// attempts. Each installation appends one log sink.
+// Plugin forwards cfg.Log to slog using the current cfg.Context.Raw. By default
+// it writes text to stdout at Debug and above. Operation and artefact logs are
+// opt-in. Repeating a logging option does not duplicate records.
+// Options apply in order when Plugin is called. The last logger wins.
+// A nil option or nil final logger panics. Installations share the logger
+// and forward records independently.
 func Plugin(options ...ConfigOption) axiom.Plugin {
 	settings := newConfig(options...)
 
 	return func(cfg *axiom.Config) {
-		cfg.Runtime.EmitLogSink(func(l axiom.Log) {
-			level := MapLevel(l.Level)
-			settings.Logger.Log(cfg.Context.Raw, level, l.Text)
-		})
+		h := newHandler(cfg, settings.Logger)
+
+		cfg.Runtime.EmitLogSink(h.handleLog)
+
+		if settings.StepLogs {
+			cfg.Runtime.EmitStepWrap(h.wrapStep)
+		}
+		if settings.SetupLogs {
+			cfg.Runtime.EmitSetupWrap(h.wrapSetup)
+		}
+		if settings.TeardownLogs {
+			cfg.Runtime.EmitTeardownWrap(h.wrapTeardown)
+		}
+		if settings.ArtefactLogs {
+			cfg.Runtime.EmitArtefactSink(h.handleArtefact)
+		}
 	}
 }
