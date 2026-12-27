@@ -32,7 +32,7 @@ Use the default text handler or supply the logger your application already uses.
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.26.0 github.com/Nikita-Filonov/axiom/plugins/testlogger@v0.40.0
+go get github.com/Nikita-Filonov/axiom@v1.27.0 github.com/Nikita-Filonov/axiom/plugins/testlogger@v0.41.0
 ```
 
 ---

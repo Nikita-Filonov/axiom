@@ -258,17 +258,73 @@ Plugin releases using these wrappers must depend on a core release with the Oper
 
 ## Independently versioned plugins
 
-### testallure — Unreleased
+### testallure v0.50.0 — 2026-12-27
 
-- Update alongside the core. Each [label value](plugins/testallure/docs/CONFIGURATION.md#case-metadata)
-  appears separately in the report. Custom links follow issue and test case links.
+- Updated the minimum Axiom core dependency to `v1.27.0`.
+- Allure now receives one [label](plugins/testallure/docs/CONFIGURATION.md#case-metadata) per value.
+  Keys are sorted, and values keep their order and duplicates.
+- Custom links from `Meta.Links` appear after issue and test case links. Links with an empty URL are skipped.
 
-### teststats — Unreleased
+### testassert v0.39.0 — 2026-12-27
 
+- Updated the minimum Axiom core dependency to `v1.27.0`.
+
+### testenv v0.12.0 — 2026-12-27
+
+- Updated the minimum Axiom core dependency to `v1.27.0`.
+
+### testexplain v0.27.0 — 2026-12-27
+
+- Updated the minimum Axiom core dependency to `v1.27.0`.
+- **Breaking change for snapshots** — `Meta.Labels` now maps each key to a list of values.
+  Update readers of explanation JSON to handle multiple values per key and the new `Links` field.
+
+### testflags v0.14.0 — 2026-12-27
+
+- Updated the minimum Axiom core dependency to `v1.27.0`.
+
+### testjunit v0.11.0 — 2026-12-27
+
+- Updated the minimum Axiom core dependency to `v1.27.0`.
+
+### testleaks v0.10.0 — 2026-12-27
+
+- Updated the minimum Axiom core dependency to `v1.27.0`.
+
+### testlogger v0.41.0 — 2026-12-27
+
+- Updated the minimum Axiom core dependency to `v1.27.0`.
+
+### testotel v0.11.0 — 2026-12-27
+
+- Updated the minimum Axiom core dependency to `v1.27.0`.
+
+### testquarantine v0.21.0 — 2026-12-27
+
+- Updated the minimum Axiom core dependency to `v1.27.0`.
+
+### teststats v0.44.0 — 2026-12-27
+
+- Updated the minimum Axiom core dependency to `v1.27.0`.
 - **Breaking change for [JSON files](plugins/teststats/docs/JSON-FORMAT.md)** — attempts and runs now use
-  `schema_version: 2`. Update readers to accept the optional `meta.links` field and an array for every
-  label, including single values. `Load` skips v1 attempts and reports them in `LoadResult.Issues`.
-  To migrate saved files, change `"team": "qa"` to `"team": ["qa"]` for each label and set `schema_version` to `2`.
+  schema version 2. Each label is an array of strings, including single values. Cleared labels use `[]`.
+  The optional `meta.links` field stores external links.
+- `Load` skips v1 attempts and reports them in `LoadResult.Issues`. To migrate saved files, wrap each
+  label value in an array (for example, `"team": ["qa"]`) and set `schema_version` to `2`.
+
+### testtags v0.42.0 — 2026-12-27
+
+- Updated the minimum Axiom core dependency to `v1.27.0`.
+
+### testtimeout v0.22.0 — 2026-12-27
+
+- Updated the minimum Axiom core dependency to `v1.27.0`.
+
+### testtracing v0.27.0 — 2026-12-27
+
+- Updated the minimum Axiom core dependency to `v1.27.0`.
+- **Breaking change for snapshots** — `TraceRecord.Meta.Labels` now maps each key to a list of values.
+  Read external links from `TraceRecord.Meta.Links`. The JSON tree format is unchanged.
 
 ### testallure v0.49.0 — 2026-12-24
 
@@ -730,24 +786,24 @@ Plugin releases using these wrappers must depend on a core release with the Oper
 ### Plugin release index
 
 The table shows the first plugin version since 2026-03-26 and the latest version
-documented here as of 2026-12-24. Plugin versions are independent of the core version.
+documented here as of 2026-12-27. Plugin versions are independent of the core version.
 
 | Plugin           | First version in period | Latest version     |
 |------------------|-------------------------|--------------------|
-| `testallure`     | `v0.13.0`               | `v0.49.0`          |
-| `testassert`     | `v0.10.0`               | `v0.38.0`          |
-| `testenv`        | `v0.1.0`                | `v0.11.0`          |
-| `testexplain`    | `v0.1.0`                | `v0.26.0`          |
-| `testflags`      | `v0.1.0`                | `v0.13.0`          |
-| `testjunit`      | `v0.1.0`                | `v0.10.0`          |
-| `testleaks`      | `v0.1.0`                | `v0.9.0`           |
-| `testlogger`     | `v0.12.0`               | `v0.40.0`          |
-| `testotel`       | `v0.1.0`                | `v0.10.0`          |
-| `testquarantine` | `v0.1.0`                | `v0.20.0`          |
-| `teststats`      | `v0.13.0`               | `v0.43.0`          |
-| `testtags`       | `v0.13.0`               | `v0.41.0`          |
-| `testtimeout`    | `v0.1.0`                | `v0.21.0`          |
-| `testtracing`    | `v0.1.0`                | `v0.26.0`          |
+| `testallure`     | `v0.13.0`               | `v0.50.0`          |
+| `testassert`     | `v0.10.0`               | `v0.39.0`          |
+| `testenv`        | `v0.1.0`                | `v0.12.0`          |
+| `testexplain`    | `v0.1.0`                | `v0.27.0`          |
+| `testflags`      | `v0.1.0`                | `v0.14.0`          |
+| `testjunit`      | `v0.1.0`                | `v0.11.0`          |
+| `testleaks`      | `v0.1.0`                | `v0.10.0`          |
+| `testlogger`     | `v0.12.0`               | `v0.41.0`          |
+| `testotel`       | `v0.1.0`                | `v0.11.0`          |
+| `testquarantine` | `v0.1.0`                | `v0.21.0`          |
+| `teststats`      | `v0.13.0`               | `v0.44.0`          |
+| `testtags`       | `v0.13.0`               | `v0.42.0`          |
+| `testtimeout`    | `v0.1.0`                | `v0.22.0`          |
+| `testtracing`    | `v0.1.0`                | `v0.27.0`          |
 
 Notable plugin changes in this period:
 

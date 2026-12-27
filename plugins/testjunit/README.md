@@ -33,7 +33,7 @@ Axiom core and the Go standard library.
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.26.0 github.com/Nikita-Filonov/axiom/plugins/testjunit@v0.10.0
+go get github.com/Nikita-Filonov/axiom@v1.27.0 github.com/Nikita-Filonov/axiom/plugins/testjunit@v0.11.0
 ```
 
 ---

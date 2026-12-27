@@ -33,7 +33,7 @@ Inspect the raw events, print a tree in the terminal or save it as JSON.
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.26.0 github.com/Nikita-Filonov/axiom/plugins/testtracing@v0.26.0
+go get github.com/Nikita-Filonov/axiom@v1.27.0 github.com/Nikita-Filonov/axiom/plugins/testtracing@v0.27.0
 ```
 
 ---
