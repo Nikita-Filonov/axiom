@@ -18,6 +18,50 @@ func TestPlugin_InvalidOptions(t *testing.T) {
 	assert.PanicsWithValue(t, "testlogger: nil logger", func() {
 		testlogger.Plugin(func(c *testlogger.Config) { c.Logger = nil })
 	})
+	assert.PanicsWithValue(t, "testlogger: nil logger", func() {
+		testlogger.Plugin(testlogger.WithLoggerFactory(nil))
+	})
+}
+
+func TestPlugin_CustomOptionSetsLoggerFactory(t *testing.T) {
+	var output bytes.Buffer
+	cfg := &axiom.Config{}
+	testlogger.Plugin(func(c *testlogger.Config) {
+		c.LoggerFactory = func(*axiom.Config) *slog.Logger {
+			return slog.New(slog.NewTextHandler(&output, nil))
+		}
+	})(cfg)
+
+	cfg.Log(axiom.NewInfoLog("sent"))
+	assert.Contains(t, output.String(), "msg=sent")
+}
+
+func TestPlugin_LastLoggerOrFactoryWins(t *testing.T) {
+	var output bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&output, nil))
+	shared := testlogger.WithLogger(logger.With("source", "shared"))
+	calls := 0
+	factory := testlogger.WithLoggerFactory(func(*axiom.Config) *slog.Logger {
+		calls++
+		return logger.With("source", "factory")
+	})
+
+	cfg := &axiom.Config{}
+	testlogger.Plugin(factory, shared)(cfg)
+	cfg.Log(axiom.NewInfoLog("first"))
+	assert.Zero(t, calls)
+	assert.Contains(t, output.String(), "msg=first source=shared")
+
+	cfg = &axiom.Config{}
+	testlogger.Plugin(shared, factory)(cfg)
+	assert.Zero(t, calls)
+	cfg.Log(axiom.NewInfoLog("second"))
+	assert.Equal(t, 1, calls)
+	assert.Contains(t, output.String(), "msg=second source=factory")
+
+	assert.PanicsWithValue(t, "testlogger: nil logger", func() {
+		testlogger.Plugin(factory, testlogger.WithLogger(nil))
+	})
 }
 
 func TestPlugin_OptionalLogsAreIndependent(t *testing.T) {
