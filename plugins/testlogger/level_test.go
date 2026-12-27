@@ -10,9 +10,20 @@ import (
 )
 
 func TestMapLevel(t *testing.T) {
-	assert.Equal(t, slog.LevelDebug, testlogger.MapLevel(axiom.LogLevelDebug))
-	assert.Equal(t, slog.LevelInfo, testlogger.MapLevel(axiom.LogLevelInfo))
-	assert.Equal(t, slog.LevelWarn, testlogger.MapLevel(axiom.LogLevelWarning))
-	assert.Equal(t, slog.LevelError, testlogger.MapLevel(axiom.LogLevelError))
-	assert.Equal(t, slog.LevelError, testlogger.MapLevel(axiom.LogLevelFatal))
+	tests := []struct {
+		level axiom.LogLevel
+		want  slog.Level
+	}{
+		{axiom.LogLevelDebug, slog.LevelDebug},
+		{axiom.LogLevelInfo, slog.LevelInfo},
+		{axiom.LogLevelWarning, slog.LevelWarn},
+		{axiom.LogLevelError, slog.LevelError},
+		{axiom.LogLevelFatal, slog.LevelError},
+		{"unknown", slog.LevelInfo},
+		{"", slog.LevelInfo},
+	}
+
+	for _, tt := range tests {
+		assert.Equal(t, tt.want, testlogger.MapLevel(tt.level), "level %q", tt.level)
+	}
 }

@@ -2,7 +2,6 @@ package testlogger_test
 
 import (
 	"bytes"
-	"io"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -47,8 +46,7 @@ func TestLoggerFactory_ConcurrentFirstUse(t *testing.T) {
 
 func TestLoggerFactory_FirstRecordCanBeFiltered(t *testing.T) {
 	calls := 0
-	recorder := newRecordingHandler(2)
-	recorder.Handler = slog.NewTextHandler(io.Discard, nil)
+	recorder := newRecordingHandler(slog.LevelInfo)
 	factory := func(*axiom.Config) *slog.Logger {
 		calls++
 		return slog.New(recorder)
@@ -65,7 +63,22 @@ func TestLoggerFactory_FirstRecordCanBeFiltered(t *testing.T) {
 
 	assert.Equal(t, 1, calls)
 	require.Len(t, recorder.entries, 1)
-	assert.Same(t, t.Context(), (<-recorder.entries).ctx)
+	assert.Same(t, t.Context(), recorder.entries[0].ctx)
+}
+
+func TestLoggerFactory_ArtefactUsesContextAfterInitialization(t *testing.T) {
+	recorder := newRecordingHandler(slog.LevelDebug)
+	factory := func(cfg *axiom.Config) *slog.Logger {
+		cfg.Context.Raw = t.Context()
+		return slog.New(recorder)
+	}
+	cfg := &axiom.Config{}
+	testlogger.Plugin(testlogger.WithLoggerFactory(factory), testlogger.WithArtefactLogs())(cfg)
+
+	cfg.Artefact(axiom.NewTextArtefact("body", "ok"))
+
+	require.Len(t, recorder.entries, 1)
+	assert.Same(t, t.Context(), recorder.entries[0].ctx)
 }
 
 func TestLoggerFactory_FailureIsLocalToInstallation(t *testing.T) {

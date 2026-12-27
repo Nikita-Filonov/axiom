@@ -14,7 +14,10 @@ type handler struct {
 
 func newHandler(cfg *axiom.Config, settings Config) *handler {
 	if settings.LoggerFactory == nil {
-		return &handler{cfg: cfg, logger: func() *slog.Logger { return settings.Logger }}
+		return &handler{
+			cfg:    cfg,
+			logger: func() *slog.Logger { return settings.Logger },
+		}
 	}
 
 	initLogger := sync.OnceValue(func() *slog.Logger {
@@ -47,15 +50,28 @@ func (h *handler) wrapTeardown(operation axiom.Operation, next axiom.TeardownAct
 
 func (h *handler) wrapOperation(kind string, operation axiom.Operation, next func()) func() {
 	return func() {
-		logger := h.logger()
-		logger.InfoContext(h.cfg.Context.Raw, operation.Name(), "operation", kind)
+		logPanic := h.logOperation(kind, operation)
 		next()
+
+		if logPanic != nil {
+			panic(logPanic)
+		}
 	}
 }
 
-func (h *handler) handleArtefact(artefact axiom.Artefact) {
-	ctx := h.cfg.Context.Raw
+// Isolate logging panics so the operation can run. Deferring next would
+// also run it after SkipNow or FailNow.
+func (h *handler) logOperation(kind string, operation axiom.Operation) (panicValue any) {
+	defer func() { panicValue = recover() }()
+
 	logger := h.logger()
+	logger.InfoContext(h.cfg.Context.Raw, operation.Name(), "operation", kind)
+	return nil
+}
+
+func (h *handler) handleArtefact(artefact axiom.Artefact) {
+	logger := h.logger()
+	ctx := h.cfg.Context.Raw
 	if !logger.Enabled(ctx, slog.LevelDebug) {
 		return
 	}

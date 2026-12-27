@@ -3,7 +3,6 @@ package testlogger_test
 import (
 	"bytes"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"testing"
 
@@ -59,8 +58,7 @@ func TestArtefactLogs(t *testing.T) {
 
 func TestArtefactLogs_RespectCurrentLevelAndContext(t *testing.T) {
 	var level slog.LevelVar
-	recorder := newRecordingHandler(2)
-	recorder.Handler = slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: &level})
+	recorder := newRecordingHandler(&level)
 	cfg := &axiom.Config{}
 	testlogger.Plugin(testlogger.WithLogger(slog.New(recorder)), testlogger.WithArtefactLogs())(cfg)
 
@@ -70,8 +68,9 @@ func TestArtefactLogs_RespectCurrentLevelAndContext(t *testing.T) {
 	level.Set(slog.LevelDebug)
 	cfg.Context.Raw = t.Context()
 	cfg.Artefact(axiom.NewTextArtefact("visible", "two"))
+
 	require.Len(t, recorder.entries, 1)
-	entry := <-recorder.entries
+	entry := recorder.entries[0]
 	assert.Same(t, t.Context(), entry.ctx)
 	assert.Equal(t, "two", entry.record.Message)
 }

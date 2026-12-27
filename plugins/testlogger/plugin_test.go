@@ -1,7 +1,6 @@
 package testlogger_test
 
 import (
-	"context"
 	"io"
 	"os"
 	"testing"
@@ -31,50 +30,15 @@ func captureStdout(t *testing.T, fn func()) string {
 	return string(output)
 }
 
-func TestPlugin_EmitsLog(t *testing.T) {
+func TestPlugin_DefaultLogger(t *testing.T) {
 	text := captureStdout(t, func() {
-		cfg := &axiom.Config{
-			Context: axiom.Context{
-				Raw: context.Background(),
-			},
-			Runtime: axiom.NewRuntime(),
-		}
+		cfg := &axiom.Config{}
+		testlogger.Plugin()(cfg)
 
-		plugin := testlogger.Plugin()
-		plugin(cfg)
-
-		cfg.Log(axiom.NewWarningLog("hello world"))
+		cfg.Log(axiom.NewDebugLog("hello world"))
+		cfg.Log(axiom.NewFatalLog(""))
 	})
 
-	assert.Contains(t, text, "hello world")
-	assert.Contains(t, text, "WARN")
-}
-
-func TestPlugin_LogLevels(t *testing.T) {
-	tests := []struct {
-		log    axiom.Log
-		expect string
-	}{
-		{axiom.NewDebugLog("dbg"), "DEBUG"},
-		{axiom.NewInfoLog("info"), "INFO"},
-		{axiom.NewWarningLog("warn"), "WARN"},
-		{axiom.NewErrorLog("err"), "ERROR"},
-	}
-
-	for _, tt := range tests {
-		text := captureStdout(t, func() {
-			cfg := &axiom.Config{
-				Context: axiom.Context{Raw: context.Background()},
-				Runtime: axiom.NewRuntime(),
-			}
-
-			plugin := testlogger.Plugin()
-			plugin(cfg)
-
-			cfg.Log(tt.log)
-		})
-
-		assert.Contains(t, text, tt.expect)
-		assert.Contains(t, text, tt.log.Text)
-	}
+	assert.Contains(t, text, `level=DEBUG msg="hello world"`)
+	assert.Contains(t, text, `level=ERROR msg=""`)
 }

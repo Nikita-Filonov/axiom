@@ -1,7 +1,7 @@
 # 📘 Logger Plugin (`testlogger`)
 
 `testlogger` forwards [Axiom logs](../../docs/log) to Go's `log/slog`.
-Choose whether to include steps, setup, teardown and artefacts.
+Optionally log step, setup and teardown names or include artefacts.
 
 ---
 
@@ -12,6 +12,7 @@ Choose whether to include steps, setup, teardown and artefacts.
 - [Example](#example)
 - [Configuration](#configuration)
 - [Lifecycle](#lifecycle)
+- [Documentation](#documentation)
 
 ---
 
@@ -22,8 +23,8 @@ Choose whether to include steps, setup, teardown and artefacts.
 - **Case** — use `WithCasePlugins` to enable logging for a single case.
 - **Config** — `cfg.Log` sends each message to the logger with the current `cfg.Context.Raw`.
 
-> **Register the plugin once per case.** Installing the same plugin on both the runner and the case
-> sends each message to the logger twice.
+> **Each installation writes independently.** Installing the same plugin on both the runner and
+> the case sends each message to the logger twice.
 
 ---
 
@@ -35,7 +36,7 @@ Axiom and the plugin are versioned independently. Run this command from your Go 
 go get github.com/Nikita-Filonov/axiom@v1.27.0 github.com/Nikita-Filonov/axiom/plugins/testlogger@v0.41.0
 ```
 
-The pinned release supports `Plugin()` and `WithLogger`. Operation and artefact logging require the development version.
+The pinned release supports `Plugin()` and `WithLogger`. The factory and optional logs require the development version.
 
 ---
 
@@ -90,82 +91,45 @@ level=DEBUG msg="preparing request"
 
 ## Configuration
 
-The logger's handler controls the destination, format and filtering.
-
 ### Usage
 
-| Option               | Default        | Behavior                                                    |
-|----------------------|----------------|-------------------------------------------------------------|
-| `WithLogger(logger)` | Text on stdout | Use the supplied `*slog.Logger`.                            |
-| `WithStepLogs()`     | Off            | Log step names at Info with `operation=step`.               |
-| `WithSetupLogs()`    | Off            | Log setup names at Info with `operation=setup`.             |
-| `WithTeardownLogs()` | Off            | Log teardown names at Info with `operation=teardown`.       |
-| `WithArtefactLogs()` | Off            | Log artefacts at Debug with `artefact`, `type` and `bytes`. |
+`Plugin` applies options once, in order. Repeating an option in the same call never duplicates a record.
 
-Options run in order when `Plugin` is called. The last logger wins. Repeating an option in one
-installation never duplicates records. A nil option or nil final logger causes a panic.
+| Option                  | Default        | Behavior                                              |
+|-------------------------|----------------|-------------------------------------------------------|
+| `WithLogger(logger)`    | Text on stdout | Share a logger across attempts.                       |
+| `WithLoggerFactory(fn)` | Off            | Create a logger on first use in each attempt.         |
+| `WithStepLogs()`        | Off            | Log step names at Info with `operation=step`.         |
+| `WithSetupLogs()`       | Off            | Log setup names at Info with `operation=setup`.       |
+| `WithTeardownLogs()`    | Off            | Log teardown names at Info with `operation=teardown`. |
+| `WithArtefactLogs()`    | Off            | Log artefact metadata and full text or JSON at Debug. |
 
-To log steps and their artefacts while keeping setup and teardown quiet, register this plugin.
-
-```go
-plugin := testlogger.Plugin(
-	testlogger.WithStepLogs(),
-	testlogger.WithArtefactLogs(),
-)
-```
-
-> `WithArtefactLogs()` writes the full text or JSON payload as the message. Redact sensitive data
-> before calling `cfg.Artefact`. Binary and unknown types include only the name, type and byte count.
+> **Redact sensitive data before calling `cfg.Artefact`.** [Artefact logs](docs/CONFIGURATION.md#steps-and-artefacts)
+> include the entire text or JSON payload when the logger accepts Debug.
 
 ### Custom logger
 
-With `log/slog` and `os` imported, write JSON to standard error and keep only messages at Info level or above.
-
-```go
-logger := slog.New(
-	slog.NewJSONHandler(
-		os.Stderr,
-		&slog.HandlerOptions{Level: slog.LevelInfo},
-	),
-).With("service", "payments")
-
-runner := axiom.NewRunner(
-	axiom.WithRunnerPlugins(
-		testlogger.Plugin(testlogger.WithLogger(logger)),
-	),
-)
-```
-
-For the example above, only `starting test` reaches this handler. Its JSON record includes `"service":"payments"`.
+Use a [shared logger](docs/CONFIGURATION.md#shared-logger) for one destination or a
+[per-attempt logger](docs/CONFIGURATION.md#per-attempt-logger) to write to each Go subtest.
+The last of `WithLogger` and `WithLoggerFactory` wins.
 
 ---
 
 ## Lifecycle
 
-1. Each `cfg.Log` call forwards the message with the current [`cfg.Context.Raw`](../../docs/config)
-   and the corresponding `slog` level.
-2. Each enabled operation logs its name immediately before the logger calls the next wrapper or action.
-   For steps this happens after `BeforeStep`. If an earlier wrapper skips the call, the logger sees no operation.
-3. Operation and artefact records go directly to the logger. Other plugins receive the original Axiom
-   events and artefacts without additional `cfg.Log` calls.
-4. Attempts share the logger. Its handler must support concurrent calls from parallel cases.
-5. The caller owns the output. Flush custom handlers and close files after all attempts finish.
+- The factory runs on [first use](docs/LIFECYCLE.md#first-use), before level filtering. Silent attempts skip it.
+- Each retry starts fresh. Parallel attempts can call the factory concurrently.
+- The caller owns [output cleanup](docs/LIFECYCLE.md#output-cleanup).
 
 ### Log levels and context
 
-Use `testlogger.MapLevel` to apply the same mapping in your own code.
+Each `cfg.Log` call uses the [level returned by `testlogger.MapLevel`](docs/CONFIGURATION.md#log-levels-and-context).
+The logger receives the current [`cfg.Context.Raw`](../../docs/config) with every record.
 
-| Axiom level      | `slog` level |
-|------------------|--------------|
-| Debug            | Debug        |
-| Info             | Info         |
-| Warning          | Warn         |
-| Error, Fatal     | Error        |
-| Empty or unknown | Info         |
+---
 
-A `Fatal` log maps to `slog.LevelError`. Logging it neither stops nor fails the test.
+## Documentation
 
-Each record uses the current `cfg.Context.Raw`. Custom handlers can read its values, including during cleanup after
-cancellation. Ordinary `cfg.Log` messages have no automatic test or step attributes.
-
-See the [runnable examples](example_test.go) for custom logging and a step with an artefact.
+- [Configuration](docs/CONFIGURATION.md) — choose a logger, select records and map log levels.
+- [Lifecycle](docs/LIFECYCLE.md) — registration, first use, operation order, failures and cleanup.
+- [Runnable examples](example_test.go) — JSON output, attempt numbers and a step with a text artefact.

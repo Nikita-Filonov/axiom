@@ -41,8 +41,8 @@ func newConfig(options ...ConfigOption) Config {
 }
 
 // WithLogger shares logger across attempts. The last of [WithLogger] and
-// [WithLoggerFactory] wins. Plugin rejects a nil final logger. The caller owns
-// the handler and output, including flushing and closing them.
+// [WithLoggerFactory] wins. [Plugin] rejects a nil final logger. The handler
+// must support concurrent calls. The caller owns flushing and closing outputs.
 func WithLogger(logger *slog.Logger) ConfigOption {
 	return func(c *Config) {
 		c.Logger = logger

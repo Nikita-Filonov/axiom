@@ -7,8 +7,9 @@ import (
 )
 
 // MapLevel converts an Axiom log level to its slog equivalent.
-func MapLevel(l axiom.LogLevel) slog.Level {
-	switch l {
+// Fatal maps to Error. Empty and unknown levels map to Info.
+func MapLevel(level axiom.LogLevel) slog.Level {
+	switch level {
 	case axiom.LogLevelDebug:
 		return slog.LevelDebug
 	case axiom.LogLevelWarning:

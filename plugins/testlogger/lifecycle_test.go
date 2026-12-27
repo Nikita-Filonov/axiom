@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -41,7 +42,7 @@ func TestPlugin_OperationOrderAndContext(t *testing.T) {
 	cfg.Runtime.EmitLogSink(func(l axiom.Log) { logs = append(logs, l) })
 	cfg.Runtime.EmitEventSink(func(e axiom.Event) { events = append(events, e.Type) })
 
-	recorder := newRecordingHandler(16)
+	recorder := newRecordingHandler(slog.LevelInfo)
 	testlogger.Plugin(
 		testlogger.WithLogger(slog.New(recorder)),
 		testlogger.WithSetupLogs(),
@@ -66,17 +67,24 @@ func TestPlugin_OperationOrderAndContext(t *testing.T) {
 	cfg.Teardown("close", func() { actions = append(actions, "close") })
 
 	assert.Equal(t, []string{"open", "outer", "inner", "close"}, actions)
-	require.Len(t, recorder.entries, 5)
-	for _, want := range []string{"open", "outer", "inner", "sent"} {
-		entry := <-recorder.entries
-		assert.Equal(t, slog.LevelInfo, entry.record.Level)
-		assert.Equal(t, want, entry.record.Message)
-		assert.Same(t, t.Context(), entry.ctx)
-	}
 
-	last := <-recorder.entries
-	assert.Same(t, cleanup, last.ctx)
-	assert.Equal(t, "close", last.record.Message)
+	want := []struct {
+		message string
+		ctx     context.Context
+	}{
+		{"open", t.Context()},
+		{"outer", t.Context()},
+		{"inner", t.Context()},
+		{"sent", t.Context()},
+		{"close", cleanup},
+	}
+	require.Len(t, recorder.entries, len(want))
+	for i, expected := range want {
+		entry := recorder.entries[i]
+		assert.Equal(t, slog.LevelInfo, entry.record.Level)
+		assert.Equal(t, expected.message, entry.record.Message)
+		assert.Same(t, expected.ctx, entry.ctx)
+	}
 
 	assert.Equal(t, []axiom.Log{axiom.NewInfoLog("sent")}, logs)
 	assert.Equal(t, []axiom.EventType{
@@ -154,6 +162,87 @@ func TestPlugin_FilteredOperationsStillRun(t *testing.T) {
 
 	assert.Equal(t, []string{"open", "send", "close"}, actions)
 	assert.Empty(t, output.String())
+}
+
+func TestPlugin_OperationsRunWhenLoggingPanics(t *testing.T) {
+	factory := func(*axiom.Config) *slog.Logger { panic("factory failed") }
+	handler := slog.NewTextHandler(io.Discard, &slog.HandlerOptions{
+		ReplaceAttr: func([]string, slog.Attr) slog.Attr { panic("handler failed") },
+	})
+
+	tests := []struct {
+		name   string
+		option testlogger.ConfigOption
+		want   string
+	}{
+		{"factory", testlogger.WithLoggerFactory(factory), "factory failed"},
+		{"handler", testlogger.WithLogger(slog.New(handler)), "handler failed"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &axiom.Config{}
+			testlogger.Plugin(
+				tt.option,
+				testlogger.WithSetupLogs(),
+				testlogger.WithStepLogs(),
+				testlogger.WithTeardownLogs(),
+			)(cfg)
+
+			var order []string
+			cfg.Runtime.EmitEventSink(func(event axiom.Event) {
+				if event.Type.IsPanic() {
+					assert.Equal(t, tt.want, event.Message)
+					order = append(order, event.Type.String())
+				}
+			})
+
+			cfg.Setup("open", func() { order = append(order, "open") })
+			cfg.Step("send", func() { order = append(order, "send") })
+			cfg.Teardown("close", func() { order = append(order, "close") })
+
+			assert.Equal(t, []string{
+				"open", "setup.panic",
+				"send", "step.panic",
+				"close", "teardown.panic",
+			}, order)
+		})
+	}
+}
+
+func TestPlugin_TeardownPanicTakesPrecedenceOverLoggingPanic(t *testing.T) {
+	factory := func(*axiom.Config) *slog.Logger { panic("factory failed") }
+	cfg := &axiom.Config{}
+	testlogger.Plugin(testlogger.WithLoggerFactory(factory), testlogger.WithTeardownLogs())(cfg)
+
+	var failures []string
+	cfg.Runtime.EmitEventSink(func(event axiom.Event) {
+		if event.Type == axiom.EventTypeTeardownPanic {
+			failures = append(failures, event.Message)
+		}
+	})
+
+	cfg.Teardown("close", func() { panic("close failed") })
+
+	assert.Equal(t, []string{"close failed"}, failures)
+}
+
+func TestLoggerFactory_SkipNowStopsTheStep(t *testing.T) {
+	factory := func(cfg *axiom.Config) *slog.Logger {
+		cfg.T().SkipNow()
+		return nil
+	}
+	plugin := testlogger.Plugin(testlogger.WithLoggerFactory(factory), testlogger.WithStepLogs())
+	runner := axiom.NewRunner(axiom.WithRunnerPlugins(plugin))
+
+	var actions []string
+	runner.RunCase(t, axiom.NewCase(axiom.WithCaseName("skip")), func(cfg *axiom.Config) {
+		actions = append(actions, "before")
+		cfg.Step("send", func() { actions = append(actions, "send") })
+		actions = append(actions, "after")
+	})
+
+	assert.Equal(t, []string{"before"}, actions)
 }
 
 func TestLoggerFactory_FirstLogFromOuterWrapper(t *testing.T) {

@@ -31,6 +31,26 @@ func ExampleWithLogger() {
 	// Output: {"level":"INFO","msg":"request sent","service":"payments"}
 }
 
+func ExampleWithLoggerFactory() {
+	var output bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{ReplaceAttr: omitTime}))
+	factory := func(cfg *axiom.Config) *slog.Logger {
+		return logger.With("attempt", cfg.Attempt.Number)
+	}
+	plugin := testlogger.Plugin(testlogger.WithLoggerFactory(factory))
+
+	// RunCase supplies a fresh Config for each attempt.
+	for _, number := range []int{1, 2} {
+		cfg := &axiom.Config{Attempt: axiom.Attempt{Number: number}}
+		plugin(cfg)
+		cfg.Log(axiom.NewInfoLog("started"))
+	}
+	fmt.Print(output.String())
+	// Output:
+	// level=INFO msg=started attempt=1
+	// level=INFO msg=started attempt=2
+}
+
 func ExampleWithStepLogs() {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{
