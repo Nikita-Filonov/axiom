@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Axiom teststats artifacts v1",
+  "title": "Axiom teststats artifacts v2",
   "description": "Axiom teststats attempt and run snapshots. Examples: ../docs/JSON-FORMAT.md. Lifecycle and partial results: ../docs/LIFECYCLE.md.",
   "oneOf": [
     {
@@ -15,7 +15,7 @@
       "type": "object",
       "properties": {
         "schema_version": {
-          "const": 1
+          "const": 2
         },
         "kind": {
           "const": "attempt"
@@ -139,7 +139,7 @@
       "type": "object",
       "properties": {
         "schema_version": {
-          "const": 1
+          "const": 2
         },
         "kind": {
           "const": "run"
@@ -234,7 +234,23 @@
         "labels": {
           "type": "object",
           "additionalProperties": {
-            "type": "string"
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": { "type": "string" },
+              "name": { "type": "string" },
+              "type": { "type": "string" }
+            },
+            "required": ["url"],
+            "additionalProperties": false
           }
         }
       },

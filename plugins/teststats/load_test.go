@@ -126,6 +126,10 @@ func TestLoad_InvalidAttemptsDoNotDiscardOtherResults(t *testing.T) {
 		change func(*attemptArtifact)
 	}{
 		{
+			name:   "legacy-schema",
+			change: func(a *attemptArtifact) { a.SchemaVersion = 1 },
+		},
+		{
 			name:   "unsupported-version",
 			change: func(a *attemptArtifact) { a.SchemaVersion++ },
 		},

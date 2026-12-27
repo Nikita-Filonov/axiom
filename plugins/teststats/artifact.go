@@ -2,12 +2,13 @@ package teststats
 
 import (
 	"crypto/rand"
+	"slices"
 	"time"
 
 	"github.com/Nikita-Filonov/axiom"
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 // A namespace shared by this process's plugin instances. A PID alone can be
 // reused, including by different containers writing to the same directory.
@@ -155,59 +156,87 @@ func newRunSummary(attempts []Attempt) *runSummary {
 	}
 }
 
+type artifactLink struct {
+	URL  string `json:"url"`
+	Name string `json:"name,omitempty"`
+	Type string `json:"type,omitempty"`
+}
+
 type artifactMeta struct {
-	Epic        string            `json:"epic,omitempty"`
-	Tags        []string          `json:"tags,omitempty"`
-	Owner       string            `json:"owner,omitempty"`
-	Suite       string            `json:"suite,omitempty"`
-	Story       string            `json:"story,omitempty"`
-	Layer       string            `json:"layer,omitempty"`
-	Issues      []string          `json:"issues,omitempty"`
-	Labels      map[string]string `json:"labels,omitempty"`
-	Feature     string            `json:"feature,omitempty"`
-	Platform    string            `json:"platform,omitempty"`
-	Severity    axiom.Severity    `json:"severity,omitempty"`
-	SubSuite    string            `json:"sub_suite,omitempty"`
-	TestCases   []string          `json:"test_cases,omitempty"`
-	ParentSuite string            `json:"parent_suite,omitempty"`
+	Epic        string              `json:"epic,omitempty"`
+	Tags        []string            `json:"tags,omitempty"`
+	Owner       string              `json:"owner,omitempty"`
+	Suite       string              `json:"suite,omitempty"`
+	Story       string              `json:"story,omitempty"`
+	Layer       string              `json:"layer,omitempty"`
+	Links       []artifactLink      `json:"links,omitempty"`
+	Issues      []string            `json:"issues,omitempty"`
+	Labels      map[string][]string `json:"labels,omitempty"`
+	Feature     string              `json:"feature,omitempty"`
+	Platform    string              `json:"platform,omitempty"`
+	Severity    axiom.Severity      `json:"severity,omitempty"`
+	SubSuite    string              `json:"sub_suite,omitempty"`
+	TestCases   []string            `json:"test_cases,omitempty"`
+	ParentSuite string              `json:"parent_suite,omitempty"`
 }
 
 func newArtifactMeta(meta axiom.Meta) artifactMeta {
-	meta = meta.Copy()
-	return artifactMeta{
+	m := artifactMeta{
 		Epic:        meta.Epic,
-		Tags:        meta.Tags,
+		Tags:        slices.Clone(meta.Tags),
 		Owner:       meta.Owner,
 		Suite:       meta.Suite,
 		Story:       meta.Story,
 		Layer:       meta.Layer,
-		Issues:      meta.Issues,
-		Labels:      meta.Labels,
+		Issues:      slices.Clone(meta.Issues),
+		Labels:      cloneLabels(meta.Labels),
 		Feature:     meta.Feature,
 		Platform:    meta.Platform,
 		Severity:    meta.Severity,
 		SubSuite:    meta.SubSuite,
-		TestCases:   meta.TestCases,
+		TestCases:   slices.Clone(meta.TestCases),
 		ParentSuite: meta.ParentSuite,
 	}
+
+	for _, link := range meta.Links {
+		m.Links = append(m.Links, artifactLink(link))
+	}
+	return m
 }
 
 func (m artifactMeta) toMeta() axiom.Meta {
 	meta := axiom.Meta{
 		Epic:        m.Epic,
-		Tags:        m.Tags,
+		Tags:        slices.Clone(m.Tags),
 		Owner:       m.Owner,
 		Suite:       m.Suite,
 		Story:       m.Story,
 		Layer:       m.Layer,
-		Issues:      m.Issues,
-		Labels:      m.Labels,
+		Issues:      slices.Clone(m.Issues),
+		Labels:      cloneLabels(m.Labels),
 		Feature:     m.Feature,
 		Platform:    m.Platform,
 		Severity:    m.Severity,
 		SubSuite:    m.SubSuite,
-		TestCases:   m.TestCases,
+		TestCases:   slices.Clone(m.TestCases),
 		ParentSuite: m.ParentSuite,
 	}
-	return meta.Copy()
+
+	for _, link := range m.Links {
+		meta.Links = append(meta.Links, axiom.Link(link))
+	}
+	return meta
+}
+
+func cloneLabels(labels map[string][]string) map[string][]string {
+	if labels == nil {
+		return nil
+	}
+
+	cloned := make(map[string][]string, len(labels))
+	for key, values := range labels {
+		// A cleared label must encode as [] even when its source slice is nil.
+		cloned[key] = append([]string{}, values...)
+	}
+	return cloned
 }

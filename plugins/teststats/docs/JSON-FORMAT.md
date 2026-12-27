@@ -1,7 +1,7 @@
-# 📘 JSON format — v1
+# 📘 JSON format — v2
 
-Version 1 stores each attempt and a summary of the run in separate files.
-See the [JSON Schema](../schema/v1.json) for field types and validation rules.
+Version 2 stores each attempt and a summary of the run in separate files.
+See the [JSON Schema](../schema/v2.json) for field types and validation rules.
 
 [Plugin overview](../README.md)
 
@@ -35,7 +35,7 @@ One file per attempt. The same path is replaced as its [state changes](LIFECYCLE
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "kind": "attempt",
   "process_id": "process-1",
   "run_id": "run-1",
@@ -48,7 +48,8 @@ One file per attempt. The same path is replaced as its [state changes](LIFECYCLE
   "meta": {
     "owner": "qa",
     "tags": ["smoke"],
-    "labels": {"component": "login"}
+    "labels": {"component": ["login"], "jira": ["AUTH-42", "AUTH-43"]},
+    "links": [{"url": "https://example.com/auth", "name": "Authentication API", "type": "link"}]
   },
   "status": "passed",
   "started_at": "2026-11-11T10:00:00Z",
@@ -70,6 +71,10 @@ One file per attempt. The same path is replaced as its [state changes](LIFECYCLE
 | `started_at`, `finished_at` | UTC RFC 3339 timestamps. Finish is absent while running                                     |
 | `duration_ns`               | Integer nanoseconds, measured with the monotonic clock, zero while running                  |
 
+Each label maps to an array of strings in both files. Arrays preserve order and duplicates.
+A single value uses a one-element array. A cleared label keeps its key with an empty array.
+Each entry in `links` has a `url` and optional `name` and `type`.
+
 An attempt can also include three optional fields.
 
 - `case_id` identifies a case when provided.
@@ -87,7 +92,7 @@ The run file lists observed attempts and summarizes the completed ones.
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "kind": "run",
   "process_id": "process-1",
   "run_id": "run-1",
@@ -104,7 +109,8 @@ The run file lists observed attempts and summarizes the completed ones.
     "meta": {
       "owner": "qa",
       "tags": ["smoke"],
-      "labels": {"component": "login"}
+      "labels": {"component": ["login"], "jira": ["AUTH-42", "AUTH-43"]},
+      "links": [{"url": "https://example.com/auth", "name": "Authentication API", "type": "link"}]
     },
     "status": "passed",
     "started_at": "2026-11-11T10:00:00Z",
@@ -131,5 +137,5 @@ subtraction need not exactly match the monotonic `duration_ns` measurement.
 [partial results](LIFECYCLE.md#partial-results). Neither a run summary nor a finalized attempt proves that the
 whole test invocation completed.
 
-These examples match the versioned [attempt fixture](../testdata/attempt-v1.json) and
-[run fixture](../testdata/run-v1.json). Changes to Go structs do not automatically change the JSON schema.
+These examples match the versioned [attempt fixture](../testdata/attempt-v2.json) and
+[run fixture](../testdata/run-v2.json).

@@ -77,10 +77,31 @@ func validateMetadataFields(data []byte) error {
 	if err := json.Unmarshal(data, &meta); err != nil {
 		return fmt.Errorf("meta: %w", err)
 	}
-	// The Go decoder also accepts capitalized field names; schema v1 does not.
+	// The schema requires lowercase names even though Go accepts capitalized fields.
 	for name := range meta {
 		if name != strings.ToLower(name) {
 			return fmt.Errorf("unknown metadata field %q", name)
+		}
+	}
+	if links, ok := meta["links"]; ok {
+		return validateLinkFields(links)
+	}
+	return nil
+}
+
+func validateLinkFields(data []byte) error {
+	var links []map[string]json.RawMessage
+	if err := json.Unmarshal(data, &links); err != nil {
+		return fmt.Errorf("meta.links: %w", err)
+	}
+	for i, link := range links {
+		if _, ok := link["url"]; !ok {
+			return fmt.Errorf("meta.links[%d]: required field %q is missing", i, "url")
+		}
+		for name := range link {
+			if name != "url" && name != "name" && name != "type" {
+				return fmt.Errorf("meta.links[%d]: unknown field %q", i, name)
+			}
 		}
 	}
 	return nil

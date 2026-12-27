@@ -88,9 +88,39 @@ func TestDecodeAttempt_RejectsInvalidFields(t *testing.T) {
 			want:  "null",
 		},
 		{
+			name:  "invalid-links",
+			field: "meta",
+			value: `{"links":"guide"}`,
+			want:  "meta.links:",
+		},
+		{
+			name:  "missing-link-url",
+			field: "meta",
+			value: `{"links":[{"name":"guide"}]}`,
+			want:  `meta.links[0]: required field "url" is missing`,
+		},
+		{
+			name:  "capitalized-link-field",
+			field: "meta",
+			value: `{"links":[{"url":"https://example.com","Type":"spec"}]}`,
+			want:  `meta.links[0]: unknown field "Type"`,
+		},
+		{
+			name:  "scalar-label",
+			field: "meta",
+			value: `{"labels":{"team":"qa"}}`,
+			want:  "cannot unmarshal string",
+		},
+		{
+			name:  "non-string-label-value",
+			field: "meta",
+			value: `{"labels":{"team":["qa",42]}}`,
+			want:  "cannot unmarshal number",
+		},
+		{
 			name:  "duplicate-label",
 			field: "meta",
-			value: `{"labels":{"team":"one","team":"two"}}`,
+			value: `{"labels":{"team":["one"],"team":["two"]}}`,
 			want:  `duplicate JSON key "team"`,
 		},
 		{

@@ -148,9 +148,12 @@ Keep external timing only if the notification must measure the entire command or
 <results>/processes/<process-id>/runs/<hex-run-id>/attempt-<number>.json
 ```
 
-The loader reads this layout, checks version 1, required fields, states, outcomes, and identity against the path.
-Malformed JSON, duplicate keys, unknown fields or versions, and null values are rejected as issues. Temporary files
-and unrelated files are ignored. Symbolic links below the supplied root are not followed.
+`Load` accepts only [version 2](JSON-FORMAT.md) attempt files. It skips older files and lists them in
+`LoadResult.Issues`. Valid attempts from the same directory remain available.
+
+The loader checks required fields, states, outcomes and identity against the path. Malformed JSON, duplicate
+keys, unknown fields and null values are reported as issues. Temporary files and unrelated files are ignored.
+Symbolic links below the supplied root are not followed.
 
 `run.json` is ignored, including missing, stale, or malformed snapshots. Runs and counts are rebuilt from attempts.
 Gaps before the highest observed attempt number are reported without discarding the remaining attempts.

@@ -269,7 +269,8 @@ func TestStatsLifecycleProbe(t *testing.T) {
 		axiom.WithCaseMeta(
 			axiom.WithMetaTags("probe"),
 			axiom.WithMetaIssues("ISSUE-1"),
-			axiom.WithMetaLabels(map[string]string{"component": "lifecycle"}),
+			axiom.WithMetaLabels(map[string][]string{"component": {"lifecycle", "stats"}}),
+			axiom.WithMetaLink(axiom.Link{URL: "https://example.com/api", Name: "API", Type: "spec"}),
 			axiom.WithMetaTestCases([]string{"C-1"}),
 		),
 	)

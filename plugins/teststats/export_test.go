@@ -121,7 +121,7 @@ func TestPlugin_ExportsLifecycleAndDeduplicatesInstallations(t *testing.T) {
 	attempts := readSnapshots[exportedAttempt](t, dir, "attempt-")
 	require.Len(t, attempts, 1)
 	a := attempts[0]
-	assert.Equal(t, 1, a.SchemaVersion)
+	assert.Equal(t, 2, a.SchemaVersion)
 	assert.Equal(t, "attempt", a.Kind)
 	assert.Equal(t, "finalized", a.State)
 	assert.Equal(t, uint64(3), a.Revision)
@@ -131,6 +131,7 @@ func TestPlugin_ExportsLifecycleAndDeduplicatesInstallations(t *testing.T) {
 	assert.Equal(t, one.Attempts()[0].Duration, a.Duration)
 	runs := readSnapshots[exportedRun](t, dir, "run.json")
 	require.Len(t, runs, 1)
+	assert.Equal(t, 2, runs[0].SchemaVersion)
 	assert.Equal(t, "run", runs[0].Kind)
 	assert.Equal(t, a.RunID, runs[0].RunID)
 	assert.Equal(t, a.ProcessID, runs[0].ProcessID)
