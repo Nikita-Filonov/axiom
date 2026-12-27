@@ -131,12 +131,12 @@ to `testallure.Plugin(...)` and describe individual cases with [metadata](../../
 
 By default, `testallure.Plugin()` reports all of the following.
 
-| Axiom input                     | Allure output                               |
-|---------------------------------|---------------------------------------------|
-| Case ID, name and description   | Test identity and display text              |
-| Metadata                        | Labels, tags, severity, issue and TMS links |
-| Steps, setup and teardown       | Named steps, including nested steps         |
-| JSON, text and binary artefacts | Attachments on the active step or test      |
+| Axiom input                     | Allure output                             |
+|---------------------------------|-------------------------------------------|
+| Case ID, name and description   | Test identity and display text            |
+| Metadata                        | Labels, tags, severity and external links |
+| Steps, setup and teardown       | Named steps, including nested steps       |
+| JSON, text and binary artefacts | Attachments on the active step or test    |
 
 ### Reporting assertion failures
 

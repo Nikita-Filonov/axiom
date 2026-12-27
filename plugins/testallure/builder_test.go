@@ -28,8 +28,8 @@ func TestBuildAllureOptions_AllFields(t *testing.T) {
 			ParentSuite: "ParentSuite1",
 			Issues:      []string{"AXIOM-42", "", "API/7"},
 			TestCases:   []string{"", "USERS-001"},
-			Labels: map[string]string{
-				"team": "backend",
+			Labels: map[string][]string{
+				"team": {"backend"},
 			},
 		},
 		Case: &axiom.Case{
@@ -80,22 +80,32 @@ func TestBuildAllureOptions_EmptyConfig(t *testing.T) {
 	assert.Empty(t, testallure.BuildAllureOptions(&axiom.Config{}))
 }
 
-func TestBuildAllureOptions_OnlyLabels(t *testing.T) {
+func TestBuildAllureOptions_SortsLabelKeysAndPreservesValues(t *testing.T) {
 	cfg := &axiom.Config{
 		Meta: axiom.Meta{
-			Labels: map[string]string{
-				"a":     "1",
-				"b":     "2",
-				"owner": "auth-team",
+			Labels: map[string][]string{
+				"owner": {"auth-team"},
+				"b":     {"2"},
+				"a":     {"3", "1", "3"},
 			},
 		},
 	}
 
 	result := recordResult(t, cfg)
+	var labels []model.Label
+	for _, label := range result.Labels {
+		if _, ok := cfg.Meta.Labels[label.Name]; ok {
+			labels = append(labels, label)
+		}
+	}
 
-	assertLabelValues(t, result.Labels, "a", "1")
-	assertLabelValues(t, result.Labels, "b", "2")
-	assertLabelValues(t, result.Labels, "owner", "auth-team")
+	assert.Equal(t, []model.Label{
+		{Name: "a", Value: "3"},
+		{Name: "a", Value: "1"},
+		{Name: "a", Value: "3"},
+		{Name: "b", Value: "2"},
+		{Name: "owner", Value: "auth-team"},
+	}, labels)
 }
 
 func TestBuildAllureOptions_SeverityConversion(t *testing.T) {
@@ -136,5 +146,5 @@ func assertLabelValues(t *testing.T, labels []model.Label, name string, expected
 		}
 	}
 
-	assert.ElementsMatch(t, expected, actual, "label %q", name)
+	assert.Equal(t, expected, actual, "label %q", name)
 }

@@ -20,6 +20,10 @@ func TestPlugin_WritesAllureResultsToFilesystem(t *testing.T) {
 	binaryPayload := []byte{0x00, 0x01, 0x7f, 0x80, 0xfe, 0xff}
 
 	runner := axiom.NewRunner(
+		axiom.WithRunnerMeta(
+			axiom.WithMetaLabel("jira", "DEFAULT-1"),
+			axiom.WithMetaLink(axiom.Link{URL: "https://example.com/api", Name: "API", Type: "link"}),
+		),
 		axiom.WithRunnerPlugins(testallure.Plugin()),
 	)
 	testCase := axiom.NewCase(
@@ -33,6 +37,11 @@ func TestPlugin_WritesAllureResultsToFilesystem(t *testing.T) {
 			axiom.WithMetaTag("e2e"),
 			axiom.WithMetaIssue("AXIOM-42"),
 			axiom.WithMetaTestCase("USERS-001"),
+			axiom.WithMetaLabel("jira", "AUTH-42", "AUTH-17"),
+			axiom.WithMetaLinks(
+				axiom.Link{URL: "https://example.com/login", Name: "Login", Type: "spec"},
+				axiom.Link{},
+			),
 		),
 	)
 
@@ -73,7 +82,8 @@ func TestPlugin_WritesAllureResultsToFilesystem(t *testing.T) {
 	assertLabelValues(t, result.Labels, "feature", "login")
 	assertLabelValues(t, result.Labels, "severity", "critical")
 	assertLabelValues(t, result.Labels, "tag", "e2e")
-	assert.ElementsMatch(t, []model.Link{
+	assertLabelValues(t, result.Labels, "jira", "AUTH-42", "AUTH-17")
+	assert.Equal(t, []model.Link{
 		{
 			Name: "AXIOM-42",
 			URL:  "AXIOM-42",
@@ -84,6 +94,8 @@ func TestPlugin_WritesAllureResultsToFilesystem(t *testing.T) {
 			URL:  "USERS-001",
 			Type: string(model.LinkTypeTMS),
 		},
+		{URL: "https://example.com/api", Name: "API", Type: "link"},
+		{URL: "https://example.com/login", Name: "Login", Type: "spec"},
 	}, result.Links)
 
 	require.Len(t, result.Steps, 3)

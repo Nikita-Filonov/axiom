@@ -1,7 +1,8 @@
 package testallure
 
 import (
-	"sort"
+	"maps"
+	"slices"
 
 	"github.com/Nikita-Filonov/axiom"
 	allure "github.com/allure-framework/allure-go/commons/gotest"
@@ -58,33 +59,30 @@ func BuildAllureOptions(cfg *axiom.Config) []allure.Option {
 	if cfg.Meta.ParentSuite != "" {
 		options = append(options, allure.WithParentSuite(cfg.Meta.ParentSuite))
 	}
+
 	for _, issue := range cfg.Meta.Issues {
 		if issue == "" {
 			continue
 		}
-		options = append(
-			options,
-			allure.WithLink(issue, issue, string(model.LinkTypeIssue)),
-		)
+		options = append(options, allure.WithLink(issue, issue, string(model.LinkTypeIssue)))
 	}
 	for _, testCase := range cfg.Meta.TestCases {
 		if testCase == "" {
 			continue
 		}
-		options = append(
-			options,
-			allure.WithLink(testCase, testCase, string(model.LinkTypeTMS)),
-		)
+		options = append(options, allure.WithLink(testCase, testCase, string(model.LinkTypeTMS)))
+	}
+	for _, link := range cfg.Meta.Links {
+		if link.URL == "" {
+			continue
+		}
+		options = append(options, allure.WithLink(link.URL, link.Name, link.Type))
 	}
 
-	labelNames := make([]string, 0, len(cfg.Meta.Labels))
-	for name := range cfg.Meta.Labels {
-		labelNames = append(labelNames, name)
-	}
-	sort.Strings(labelNames)
-
-	for _, name := range labelNames {
-		options = append(options, allure.WithLabel(name, cfg.Meta.Labels[name]))
+	for _, name := range slices.Sorted(maps.Keys(cfg.Meta.Labels)) {
+		for _, value := range cfg.Meta.Labels[name] {
+			options = append(options, allure.WithLabel(name, value))
+		}
 	}
 
 	return options

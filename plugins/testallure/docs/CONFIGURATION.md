@@ -98,7 +98,12 @@ c := axiom.NewCase(
 		axiom.WithMetaStory("valid credentials"),
 		axiom.WithMetaSeverity(axiom.SeverityCritical),
 		axiom.WithMetaTag("smoke"),
-		axiom.WithMetaLabel("component", "auth-service"),
+		axiom.WithMetaLabel("component", "login", "sessions"),
+		axiom.WithMetaLink(axiom.Link{
+			URL:  "https://example.com/auth",
+			Name: "Authentication API",
+			Type: "link",
+		}),
 		axiom.WithMetaIssue("https://issues.example.com/AUTH-42"),
 		axiom.WithMetaTestCase("https://tms.example.com/cases/101"),
 	),
@@ -108,7 +113,7 @@ c := axiom.NewCase(
 **Expected result**
 
 The case inherits the `authentication` epic and `auth-team` owner. Allure also receives the
-`service` label from the plugin and the `component` label from the case.
+`service` label from the plugin, two `component` labels and a link to the authentication API.
 
 | Axiom field                                                  | Allure result                      |
 |--------------------------------------------------------------|------------------------------------|
@@ -118,8 +123,13 @@ The case inherits the `authentication` epic and `auth-team` owner. Allure also r
 | `Meta.ParentSuite`, `Meta.Suite`, `Meta.SubSuite`            | Suite hierarchy                    |
 | `Meta.Owner`, `Meta.Severity`, `Meta.Layer`, `Meta.Platform` | Corresponding labels               |
 | `Meta.Tags`                                                  | One `tag` label per entry          |
-| `Meta.Labels`                                                | Custom labels in sorted key order  |
+| `Meta.Labels`                                                | One label per value, sorted by key |
 | `Meta.Issues`, `Meta.TestCases`                              | Links of type `issue` and `tms`    |
+| `Meta.Links`                                                 | Links with custom names and types  |
+
+Values for the same key keep their order. To report multiple Jira labels, use
+`axiom.WithMetaLabel("jira", "AUTH-42", "AUTH-43")`. For a clickable reference, use
+`axiom.WithMetaLink`. Allure receives custom links after issue and TMS links, skipping empty URLs.
 
 See [metadata merging](../../../docs/meta#merge-semantics) for runner and case precedence.
 For a custom integration, [`testallure.BuildAllureOptions(cfg)`](../builder.go) returns
