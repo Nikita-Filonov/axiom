@@ -16,7 +16,7 @@ installation instructions and runnable examples.
 ## Modules
 
 - **🟣 [testallure](./testallure)** — write Allure results with steps, metadata and attachments.
-- **📝 [testlogger](./testlogger)** — forward structured `cfg.Log` events to Go's `log/slog`.
+- **📝 [testlogger](./testlogger)** — forward logs and optionally operation names and artefacts to Go's `log/slog`.
 - **📊 [teststats](./teststats)** — count runs and attempts, including skips and cleanup failures, classify flaky runs and save JSON.
 - **🔎 [testtracing](./testtracing)** — inspect raw events, print execution trees and export each attempt as JSON.
 - **🔭 [testotel](./testotel)** — export attempt spans and lifecycle events through your OpenTelemetry tracer provider.
