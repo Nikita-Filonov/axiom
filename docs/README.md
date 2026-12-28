@@ -25,8 +25,8 @@ framework. Each subfolder provides focused reference material and examples.
 - [./policies](./policies) — resource setup failures, cleanup order, panic handling, and resource sharing across runners
 - [./meta](./meta) — tags, labels, severity, epics, features, stories, layers
 - [./log](./log) — structured messages and typed values for runtime log sinks
-- [./assert](./assert) — structured assertion events and runtime assert sinks
-- [./artefact](./artefact) — binary and structured test outputs
+- [./assert](./assert) — checks and typed values for runtime assert sinks
+- [./artefact](./artefact) — named test outputs and typed values for runtime artefact sinks
 - [./parallel](./parallel) — parallel execution flags (Runner-level & Case-level overrides)
 - [./retry](./retry) — retry policies, overrides, and isolated execution attempts
 - [./skip](./skip) — static and dynamic skip rules with reasons

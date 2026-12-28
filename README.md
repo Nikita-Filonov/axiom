@@ -188,8 +188,8 @@ following folders:
 - [./docs/policies](./docs/policies) — resource setup failures, cleanup order, panic handling, and resource sharing across runners
 - [./docs/meta](./docs/meta) — metadata: tags, labels, severity, epics, features, stories, layers
 - [./docs/log](./docs/log) — structured messages and typed values for runtime log sinks
-- [./docs/assert](./docs/assert) — structured assertion events and runtime assert sinks
-- [./docs/artefacts](./docs/artefact) — binary and structured test outputs
+- [./docs/assert](./docs/assert) — checks and typed values for runtime assert sinks
+- [./docs/artefact](./docs/artefact) — named test outputs and typed values for runtime artefact sinks
 - [./docs/parallel](./docs/parallel) — parallel execution flags and merging behavior
 - [./docs/retry](./docs/retry) — retry policies, isolated attempts, override rules
 - [./docs/skip](./docs/skip) — static & dynamic skip rules with reasons

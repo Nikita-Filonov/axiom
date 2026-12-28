@@ -11,6 +11,7 @@ Use it to give different assertion libraries a common reporting format.
 - [Example](#example)
 - [Configuration](#configuration)
 - [Lifecycle](#lifecycle)
+- [Typed values](#typed-values)
 
 ---
 
@@ -95,15 +96,23 @@ The test passes. Changing the actual status to `500` would change the output but
 
 ## Configuration
 
-| Constructor                                                 | What it records                                       |
-|-------------------------------------------------------------|-------------------------------------------------------|
-| `NewEqualAssert(expected, actual, msg)`                     | Both sides of a comparison.                           |
-| `NewTrueAssert(actual, msg)`, `NewFalseAssert(actual, msg)` | A boolean expectation.                                |
-| `NewErrorAssert(err, msg)`, `NewNoErrorAssert(err, msg)`    | Whether an error was expected and the error received. |
-| `NewNilAssert(actual, msg)`, `NewNotNilAssert(actual, msg)` | Whether a value was expected to be nil.               |
+| Constructor                                         | What it records                  |
+|-----------------------------------------------------|----------------------------------|
+| `NewEqualAssert(expected, actual, msg, options...)` | Both sides of a comparison.      |
+| `NewTrueAssert(actual, msg, options...)`            | A boolean expected to be true.   |
+| `NewFalseAssert(actual, msg, options...)`           | A boolean expected to be false.  |
+| `NewErrorAssert(err, msg, options...)`              | An error expected to be non-nil. |
+| `NewNoErrorAssert(err, msg, options...)`            | An error expected to be nil.     |
+| `NewNilAssert(actual, msg, options...)`             | A value expected to be nil.      |
+| `NewNotNilAssert(actual, msg, options...)`          | A value expected to be non-nil.  |
 
 For a custom assertion, use `NewAssert` with `WithAssertType`, `WithAssertMessage`,
-`WithAssertExpected`, `WithAssertActual` and `WithAssertError`.
+`WithAssertExpected`, `WithAssertActual` and `WithAssertError`. It applies options in order to an empty
+assertion. The last setting for each field or key wins. A `nil` option panics when applied.
+
+The constructors in the table apply options first, then set the type, message and operands.
+Unused fields are cleared to `nil`. For example, `NewEqualAssert(200, 500, "status", WithAssertActual(200))`
+still records `500` as the actual value. [Typed values](#typed-values) are preserved.
 
 ### Key principles
 
@@ -115,8 +124,58 @@ For a custom assertion, use `NewAssert` with `WithAssertType`, `WithAssertMessag
 
 ## Lifecycle
 
-1. `cfg.Assert` emits an [`EventTypeAssert` event](../events) with the assertion type as `Name` and its description as `Message`.
-2. [Runtime](../runtime) passes the full `Assert` to the registered assert sinks in order,
-   runner sinks first, then case sinks.
+```text
+cfg.Assert(a)
+  Emit EventTypeAssert to event sinks
+  Send the full Assert to assert sinks
+```
 
+The [event](../events) carries the assertion type as `Name` and its description as `Message`. Its `Attributes` stay empty.
 Event sinks still receive the event when no assert sink is registered.
+
+[Runtime](../runtime) calls assert sinks in registration order, runner sinks before case sinks.
+Each receives a copy of the full `Assert`. Setting a key on one copy leaves the other copies unchanged.
+
+---
+
+## Typed values
+
+Use an `AssertKey[T]` to pass information about one check to its sinks. This sink prints the severity
+when the caller supplies it.
+
+```go
+package example_test
+
+import (
+	"fmt"
+
+	"github.com/Nikita-Filonov/axiom"
+)
+
+func Example_assertSeverity() {
+	severity := axiom.NewAssertKey[string]("example/checks.severity")
+	cfg := &axiom.Config{}
+	cfg.Runtime.EmitAssertSink(func(a axiom.Assert) {
+		if level, ok := severity.TryGet(a); ok {
+			fmt.Println(a.Message, level)
+		}
+	})
+
+	cfg.Assert(axiom.NewEqualAssert(200, 200, "status", severity.Value("critical")))
+	// Output: status critical
+}
+```
+
+| Key method         | Free function                 | Result                      |
+|--------------------|-------------------------------|-----------------------------|
+| `key.Value(value)` | `WithAssertValue(key, value)` | Option for one assertion    |
+| `key.TryGet(a)`    | `GetAssertValue(a, key)`      | Value and presence flag     |
+| `key.Get(a)`       | `MustAssertValue(a, key)`     | Value, or panic when absent |
+
+- **Identity** — keys match by name and Go type. Use a package-qualified name to avoid collisions.
+  `NewAssertKey` panics on an empty name. Reading or writing with a zero-value key panics.
+- **Presence** — `TryGet` returns `true` for a stored zero value or `nil`.
+- **Ownership** — sinks can retain an assertion. Synchronize access to shared maps, slices and pointers.
+- **Comparison** — `Assert` contains a map, so it cannot be compared with `==` or used as a map key.
+  Compare individual fields and read typed values by key.
+- **JSON** — `json.Marshal(a)` omits typed values. A sink can explicitly export selected values.

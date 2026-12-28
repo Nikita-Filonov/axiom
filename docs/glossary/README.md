@@ -38,6 +38,6 @@ The [documentation index](../README.md) lists all guides and examples.
 | **Runtime**   | The wrappers and sinks that connect test execution to instrumentation and reporting.                             |
 | **Sink**      | A callback that receives a value such as a log message, event or terminal attempt.                               |
 | **Event**     | A raw fact about a lifecycle transition, failure or emitted value.                                               |
-| **Artefact**  | Named output such as text, JSON or binary data that a reporter can save or attach.                               |
-| **Assert**    | A structured description of a check, including the expectation, observed value or error.                         |
+| **Artefact**  | Named output such as text, JSON or binary data with optional typed values for artefact sinks.                    |
+| **Assert**    | A check recording expected and actual values or an error, with optional typed values for assert sinks.           |
 | **Log**       | A message with a severity level and optional typed values for log sinks.                                         |

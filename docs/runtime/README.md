@@ -346,5 +346,6 @@ have independent operation storage. Shared payloads and callbacks still need app
 
 Use operation values for per-call information and `Config.Local` or `Config.Context` for attempt-level state.
 A plugin can capture its installation `cfg` when it needs that state. Operation values are delivered to wrappers.
-Hooks, logs, and events do not automatically receive them. Use [typed log values](../log#typed-values)
-for log sinks and [typed event attributes](../events#typed-attributes) for event sinks.
+Hooks and sinks do not inherit them. Pass typed values directly to [logs](../log#typed-values),
+[assertions](../assert#typed-values) or [artefacts](../artefact#typed-values) for their respective sinks.
+Use [typed event attributes](../events#typed-attributes) for event sinks.

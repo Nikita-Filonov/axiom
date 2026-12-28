@@ -117,9 +117,12 @@ The level classifies the message. Logging alone does not fail, skip, or stop a t
 
 ### Log options
 
-Plain-text constructors set the text and level first, then apply each `LogOption` in order.
-`NewLog()` starts with empty text, an empty level and no values. The last setting for each field
-or key wins. A `nil` option panics during construction.
+`NewLog()` starts with empty text, an empty level and no values. It applies options in order.
+The last setting for each field or key wins. A `nil` option panics when applied.
+
+Plain-text constructors apply the same options first, then set their level and literal text.
+For example, `NewWarningLog("timeout", WithLogLevel(LogLevelError))` still produces a warning.
+Use `NewLog` when options should determine the level or text.
 
 The `*Logf` constructors treat every argument after the format string as a formatting argument.
 To combine formatting and options, use `NewLog` with `WithLogTextf` or pass the result of
