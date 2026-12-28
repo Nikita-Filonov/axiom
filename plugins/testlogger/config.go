@@ -3,15 +3,18 @@ package testlogger
 import (
 	"log/slog"
 	"os"
+	"slices"
 
 	"github.com/Nikita-Filonov/axiom"
 )
 
-// Config selects the logger and which records to forward. A non-nil
-// LoggerFactory takes precedence over Logger when both fields are set.
+// Config selects the logger, log attribute mappers and records to forward.
+// A non-nil LoggerFactory takes precedence over Logger when both fields are set.
 type Config struct {
 	Logger        *slog.Logger
 	LoggerFactory func(*axiom.Config) *slog.Logger
+
+	LogAttributeMappers []func(axiom.Log) []slog.Attr
 
 	StepLogs     bool
 	SetupLogs    bool
@@ -37,7 +40,16 @@ func newConfig(options ...ConfigOption) Config {
 		panic("testlogger: nil logger")
 	}
 
-	return c
+	for _, mapper := range c.LogAttributeMappers {
+		if mapper == nil {
+			panic("testlogger: nil log attribute mapper")
+		}
+	}
+
+	// A custom option may retain both c and its slice.
+	settings := c
+	settings.LogAttributeMappers = slices.Clone(c.LogAttributeMappers)
+	return settings
 }
 
 // WithLogger shares logger across attempts. The last of [WithLogger] and
@@ -56,12 +68,27 @@ func WithLogger(logger *slog.Logger) ConfigOption {
 //
 // Parallel attempts may call factory concurrently. Use cfg.T().Cleanup for
 // attempt-owned resources. The factory must not log through this plugin.
-// Plugin rejects a nil final factory. If factory panics or returns nil,
-// every use in that installation panics.
+// [Plugin] rejects a nil final factory. If factory panics or returns nil,
+// every use in that installation panics. If factory calls SkipNow or FailNow,
+// the calling goroutine exits and this installation discards later records.
 func WithLoggerFactory(factory func(*axiom.Config) *slog.Logger) ConfigOption {
 	return func(c *Config) {
 		c.Logger = nil
 		c.LoggerFactory = factory
+	}
+}
+
+// WithLogAttributeMapper registers a mapper for cfg.Log messages. It runs
+// when the initial [slog.Logger.Enabled] check passes. The handler can still
+// filter the record.
+//
+// Mapper results follow [WithLogAttributes] fields in registration order.
+// Return nil to add nothing. The mapper may run concurrently. A panic stops
+// delivery of the message and propagates to the caller. [Plugin] rejects nil.
+func WithLogAttributeMapper(mapper func(axiom.Log) []slog.Attr) ConfigOption {
+	return func(c *Config) {
+		// A custom option may have supplied a subslice of shared defaults.
+		c.LogAttributeMappers = append(slices.Clip(c.LogAttributeMappers), mapper)
 	}
 }
 

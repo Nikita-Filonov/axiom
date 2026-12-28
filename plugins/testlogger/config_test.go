@@ -21,6 +21,53 @@ func TestPlugin_InvalidOptions(t *testing.T) {
 	assert.PanicsWithValue(t, "testlogger: nil logger", func() {
 		testlogger.Plugin(testlogger.WithLoggerFactory(nil))
 	})
+	assert.PanicsWithValue(t, "testlogger: nil log attribute mapper", func() {
+		testlogger.Plugin(testlogger.WithLogAttributeMapper(nil))
+	})
+}
+
+func TestPlugin_CopiesLogAttributeMappers(t *testing.T) {
+	mappers := []func(axiom.Log) []slog.Attr{
+		func(axiom.Log) []slog.Attr { return []slog.Attr{slog.String("source", "original")} },
+		func(axiom.Log) []slog.Attr { return []slog.Attr{slog.Int("status", 200)} },
+	}
+	var draft *testlogger.Config
+	var output bytes.Buffer
+	plugin := testlogger.Plugin(
+		testlogger.WithLogger(slog.New(slog.NewTextHandler(&output, nil))),
+		func(c *testlogger.Config) {
+			draft = c
+			c.LogAttributeMappers = mappers
+		},
+	)
+	empty := func(axiom.Log) []slog.Attr { return nil }
+	mappers[0] = empty
+	draft.LogAttributeMappers[1] = empty
+
+	cfg := &axiom.Config{}
+	plugin(cfg)
+	cfg.Log(axiom.NewInfoLog("sent"))
+	assert.Contains(t, output.String(), "msg=sent source=original status=200")
+}
+
+func TestWithLogAttributeMapper_PreservesCallerSlice(t *testing.T) {
+	defaults := []func(axiom.Log) []slog.Attr{
+		func(axiom.Log) []slog.Attr { return []slog.Attr{slog.String("source", "client")} },
+		nil,
+	}
+	status := func(axiom.Log) []slog.Attr { return []slog.Attr{slog.Int("status", 200)} }
+	var output bytes.Buffer
+	plugin := testlogger.Plugin(
+		testlogger.WithLogger(slog.New(slog.NewTextHandler(&output, nil))),
+		func(c *testlogger.Config) { c.LogAttributeMappers = defaults[:1] },
+		testlogger.WithLogAttributeMapper(status),
+	)
+	assert.Nil(t, defaults[1])
+
+	cfg := &axiom.Config{}
+	plugin(cfg)
+	cfg.Log(axiom.NewInfoLog("sent"))
+	assert.Contains(t, output.String(), "msg=sent source=client status=200")
 }
 
 func TestPlugin_CustomOptionSetsLoggerFactory(t *testing.T) {
