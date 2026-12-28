@@ -41,7 +41,8 @@ func SetLocal[T any](cfg *Config, key LocalKey[T], value T) {
 }
 
 // GetLocal returns the value under key and whether it was set. A stored nil
-// value is present and returns the zero value with true.
+// interface is present and returns the zero value with true. It panics if
+// cfg is nil or key is invalid.
 func GetLocal[T any](cfg *Config, key LocalKey[T]) (T, bool) {
 	if cfg == nil {
 		panic("local: nil *Config")
@@ -50,20 +51,11 @@ func GetLocal[T any](cfg *Config, key LocalKey[T]) (T, bool) {
 		panic("local: key must be created with NewLocalKey")
 	}
 
-	v, ok := cfg.Local.values[key]
-	if !ok {
-		var zero T
-		return zero, false
-	}
-	if v == nil {
-		var zero T
-		return zero, true
-	}
-
-	return v.(T), true
+	return lookupValue[T](cfg.Local.values, key)
 }
 
-// MustLocal returns the value under key or panics if no value was set.
+// MustLocal returns the value under key. It panics if cfg is nil, key is
+// invalid or no value was set.
 func MustLocal[T any](cfg *Config, key LocalKey[T]) T {
 	v, ok := GetLocal(cfg, key)
 	if !ok {

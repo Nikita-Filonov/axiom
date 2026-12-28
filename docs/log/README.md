@@ -89,7 +89,8 @@ Choose the constructor by level and by whether the message contains format verbs
 
 ### Writing logs
 
-Use a plain-text constructor for literal messages and an `f` constructor for `fmt.Sprintf` formatting.
+Inside a test attempt, use `cfg.Log` with a plain-text constructor for literal messages or an `f` constructor
+for `fmt.Sprintf` formatting.
 
 ```go
 cfg.Log(axiom.NewInfoLog("progress: 100%"))
@@ -117,8 +118,14 @@ The level classifies the message. Logging alone does not fail, skip, or stop a t
 
 ### Log options
 
-`NewLog()` starts with empty text, an empty level and no values. It applies options in order.
-The last setting for each field or key wins. A `nil` option panics when applied.
+`NewLog` applies options in order. The last setting for each field or key wins. A `nil` option panics when applied.
+
+| Option                          | Default | Behavior                                          |
+|---------------------------------|---------|---------------------------------------------------|
+| `WithLogLevel(level)`           | `""`    | Set the level.                                    |
+| `WithLogText(text)`             | `""`    | Set literal text.                                 |
+| `WithLogTextf(format, args...)` | `""`    | Format the text with `fmt.Sprintf`.               |
+| `WithLogValue(key, value)`      | Absent  | Set a [typed value](#typed-values) for log sinks. |
 
 Plain-text constructors apply the same options first, then set their level and literal text.
 For example, `NewWarningLog("timeout", WithLogLevel(LogLevelError))` still produces a warning.
@@ -139,28 +146,22 @@ cfg.Log(axiom.NewLog(
 ))
 ```
 
-| Option                             | Effect                                            |
-|------------------------------------|---------------------------------------------------|
-| `WithLogLevel(level)`              | Set the level.                                    |
-| `WithLogText(text)`                | Set literal text.                                 |
-| `WithLogTextf(format, args...)`    | Format the text with `fmt.Sprintf`.               |
-| `WithLogValue(key, value)`         | Set a [typed value](#typed-values) for log sinks. |
-
 ---
 
 ## Lifecycle
 
 ```text
-cfg.Log(entry)
-  Emit EventTypeLog to event sinks
-  Send the full Log to log sinks
+cfg.Log(entry) → event sinks → log sinks
 ```
 
-The [event](../events) carries the level as `Name` and the text as `Message`. Its `Attributes` stay empty.
-Event sinks still receive the event when no log sink is registered.
+| Receiver                 | What it receives                                                                                   |
+|--------------------------|----------------------------------------------------------------------------------------------------|
+| [Event sinks](../events) | `EventTypeLog` with `Name` from `entry.Level`, `Message` from `entry.Text` and empty `Attributes`. |
+| Log sinks                | A copy of the full `Log`, including the text, level and typed values.                              |
 
-[Runtime](../runtime) calls log sinks in registration order, runner sinks before case sinks.
-Each receives a copy of the full `Log`. Setting a key on one copy leaves the other copies unchanged.
+[Runtime](../runtime) calls each group in registration order, runner sinks before case sinks.
+Event sinks run even when no log sink is registered. If a sink panics, the panic propagates
+to the caller and the remaining sinks for this message are skipped.
 
 ---
 
@@ -233,9 +234,10 @@ Response abc-123 150ms
 
 - **Identity** — keys match by name and Go type. Use a package-qualified name to avoid collisions.
   `NewLogKey` panics on an empty name. Reading or writing with a zero-value key panics.
-- **Presence** — `TryGet` returns `true` for a stored zero value or `nil`.
-- **Ownership** — sinks can retain a message. Maps, slices and pointers still share their underlying data.
-  Synchronize access when sharing mutable values across goroutines.
+- **Presence** — `TryGet` returns the zero value and `false` for a missing key.
+  For a stored zero value or `nil`, it returns the stored value and `true`.
+- **Ownership** — sinks can retain a message. Setting a key on one copy leaves the other copies unchanged.
+  Maps, slices and pointers still share their underlying data. Synchronize access across goroutines.
 - **Comparison** — `Log` contains a map, so it cannot be compared with `==` or used as a map key.
   Compare individual fields and read typed values by key.
 - **JSON** — `json.Marshal(entry)` includes only `Text` and `Level`. A sink can explicitly export selected values.

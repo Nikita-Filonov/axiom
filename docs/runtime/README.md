@@ -324,7 +324,8 @@ func LoggingPlugin() axiom.Plugin {
 ```
 
 Keys with the same name and Go type identify the same value. Use `TryGet` for optional values and `Get` when a value
-is required.
+is required. A stored zero value or `nil` counts as present. `NewOperationKey` panics on an empty name.
+Reading or writing with a zero-value key panics.
 
 | Key method              | Free function                        | Result                      |
 |-------------------------|--------------------------------------|-----------------------------|

@@ -50,12 +50,7 @@ func WithOperationValue[T any](key OperationKey[T], value T) OperationOption {
 // invalid key. Reading values does not modify the operation.
 func GetOperationValue[T any](operation Operation, key OperationKey[T]) (T, bool) {
 	key.validate()
-	value, ok := operation.values[key]
-	if !ok || value == nil {
-		var zero T
-		return zero, ok
-	}
-	return value.(T), true
+	return lookupValue[T](operation.values, key)
 }
 
 // MustOperationValue returns the value under key or panics if it is absent or

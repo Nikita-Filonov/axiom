@@ -369,6 +369,8 @@ Use `TryGet` for optional attributes and `Get` for required ones.
   including within one group. An empty group leaves existing values intact.
 - **Presence** — `TryGet` returns `true` for a stored zero value or `nil`. Reading or writing with a zero-value key panics.
 - **Scope** — attributes belong to one event. [Operation values](../runtime#operation-values) stay with their wrappers.
+  Automatic events for [logs](../log#typed-values), [assertions](../assert#typed-values) and
+  [artefacts](../artefact#typed-values) leave `Attributes` empty. Their typed values go to the corresponding sinks.
 - **Ownership** — `WithEventAttributes` copies the option list when called. Adding a group to a copy of
   an event leaves the original attributes intact. Maps, slices and pointers stored as values still share
   their underlying data.

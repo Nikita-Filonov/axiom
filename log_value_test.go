@@ -23,6 +23,29 @@ func TestLogValue_NilOverridePreservesOriginal(t *testing.T) {
 	assert.Equal(t, "created", key.Get(original))
 }
 
+func TestLogValue_CopySharesPayloadUntilReplaced(t *testing.T) {
+	body := axiom.NewLogKey[[]byte]("http.body")
+	preview := axiom.NewLogKey[any]("http.body")
+	data := []byte("abc")
+	original := axiom.NewInfoLog("response", body.Value(data), preview.Value([]byte("a")))
+
+	updated := original
+	hidePreview := preview.Value(nil)
+	hidePreview(&updated)
+
+	// Replacing a key copies the bindings, but both messages still refer to data.
+	data[0] = 'x'
+	assert.Equal(t, []byte("xbc"), body.Get(original))
+	assert.Equal(t, []byte("xbc"), body.Get(updated))
+	assert.Equal(t, []byte("a"), preview.Get(original))
+	assert.Nil(t, preview.Get(updated))
+
+	replaceBody := body.Value([]byte("new"))
+	replaceBody(&updated)
+	assert.Equal(t, []byte("new"), body.Get(updated))
+	assert.Equal(t, []byte("xbc"), body.Get(original))
+}
+
 func TestLogValue_StaysOutOfJSON(t *testing.T) {
 	callback := axiom.NewLogKey[func()]("example.callback")
 	entry := axiom.NewInfoLog("ready", callback.Value(func() {}))

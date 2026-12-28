@@ -321,6 +321,25 @@ func TestConfig_Artefact_DelegatesToRuntimeSink(t *testing.T) {
 	assert.Zero(t, events[0].Attributes)
 }
 
+func TestConfig_EventSinkPanicStopsDispatch(t *testing.T) {
+	cfg := &axiom.Config{}
+	cfg.Runtime.EmitEventSink(func(e axiom.Event) { panic(e.Type) })
+	cfg.Runtime.EmitEventSink(func(axiom.Event) { t.Error("later event sink ran") })
+	cfg.Runtime.EmitLogSink(func(axiom.Log) { t.Error("log sink ran") })
+	cfg.Runtime.EmitAssertSink(func(axiom.Assert) { t.Error("assert sink ran") })
+	cfg.Runtime.EmitArtefactSink(func(axiom.Artefact) { t.Error("artefact sink ran") })
+
+	assert.PanicsWithValue(t, axiom.EventTypeLog, func() {
+		cfg.Log(axiom.NewInfoLog("ready"))
+	})
+	assert.PanicsWithValue(t, axiom.EventTypeAssert, func() {
+		cfg.Assert(axiom.NewEqualAssert(200, 500, "status"))
+	})
+	assert.PanicsWithValue(t, axiom.EventTypeArtefact, func() {
+		cfg.Artefact(axiom.NewTextArtefact("note", "ready"))
+	})
+}
+
 func TestConfig_Setup_WrapsCalled(t *testing.T) {
 	var order []string
 

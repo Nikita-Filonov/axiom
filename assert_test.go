@@ -57,6 +57,36 @@ func TestNewAssert_NilOptionPanics(t *testing.T) {
 	assert.Panics(t, func() { axiom.NewTrueAssert(true, "check", nil) })
 }
 
+func TestNewEqualAssert_PreservesCallerOptions(t *testing.T) {
+	severity := axiom.NewAssertKey[string]("example.severity")
+	options := []axiom.AssertOption{
+		axiom.WithAssertMessage("fallback"),
+		axiom.WithAssertType(axiom.AssertTrue),
+		axiom.WithAssertExpected(true),
+		axiom.WithAssertActual(false),
+		axiom.WithAssertError(nil),
+		severity.Value("critical"),
+	}
+	before := axiom.NewAssert(options...)
+
+	// The constructor must leave the unused tail of the slice intact.
+	check := axiom.NewEqualAssert(nil, nil, "", options[:1]...)
+	assert.Empty(t, check.Message)
+	assert.Equal(t, before, axiom.NewAssert(options...))
+}
+
+func TestNewEqualAssert_PreservesNilOperands(t *testing.T) {
+	var actual *int
+	check := axiom.NewEqualAssert(
+		nil, actual, "response",
+		axiom.WithAssertExpected(42),
+		axiom.WithAssertActual(42),
+	)
+
+	assert.Nil(t, check.Expected)
+	assert.Equal(t, (*int)(nil), check.Actual)
+}
+
 func TestAssertConstructors_RequiredFieldsTakePrecedence(t *testing.T) {
 	severity := axiom.NewAssertKey[string]("example.severity")
 	options := []axiom.AssertOption{

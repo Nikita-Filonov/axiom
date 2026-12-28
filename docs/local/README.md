@@ -23,6 +23,8 @@ hooks prepare for the current attempt.
 - **Case** — use a case hook to prepare a value only for that scenario.
 - **Config** — `SetLocal`, `GetLocal` and `MustLocal` access values by typed key.
 
+> **Each retry starts with an empty `Local`.** Initialize attempt-specific values again in `BeforeTest`.
+
 ### Why `Local` exists
 
 Keep values created during the attempt close to the code that uses them.
@@ -137,8 +139,11 @@ var AssertionsKey = axiom.NewLocalKey[*Assertions]("testassertions.assertions")
 ```
 
 - `SetLocal` writes or replaces the entry.
-- `GetLocal` returns the zero value and `false` for a missing entry.
-- `MustLocal` panics if the key is missing.
+- `GetLocal` returns the zero value and `false` for a missing entry. A stored zero value or `nil` counts as present.
+- `MustLocal` returns the stored value, including `nil`, and panics for a missing entry.
+
+`NewLocalKey` panics on an empty name. `SetLocal`, `GetLocal` and `MustLocal` panic if `cfg` is `nil`
+or the key is the zero value.
 
 ---
 

@@ -66,7 +66,8 @@ func (c *Config) TB() testing.TB {
 	return nil
 }
 
-// Log emits l as an Event and dispatches it to runtime log sinks.
+// Log emits the level and text as an [EventTypeLog] event, then sends
+// the full [Log], including typed values, to runtime log sinks.
 func (c *Config) Log(l Log) {
 	c.Event(newLogEvent(l))
 	c.Runtime.log(l)
@@ -163,14 +164,16 @@ func (c *Config) Teardown(name string, fn func(), options ...OperationOption) {
 	c.Runtime.teardown(operation, fn)
 }
 
-// Assert emits a as an Event and dispatches it to runtime assert sinks. Axiom
-// does not evaluate the assertion or fail the test on its own.
+// Assert emits the type and message as an [EventTypeAssert] event, then sends
+// the full [Assert], including typed values, to runtime assert sinks.
+// Axiom does not evaluate the assertion or fail the test on its own.
 func (c *Config) Assert(a Assert) {
 	c.Event(newAssertEvent(a))
 	c.Runtime.assert(a)
 }
 
-// Artefact emits a as an Event and dispatches it to runtime artefact sinks.
+// Artefact emits the type and name as an [EventTypeArtefact] event, then sends
+// the full [Artefact], including typed values, to runtime artefact sinks.
 func (c *Config) Artefact(a Artefact) {
 	c.Event(newArtefactEvent(a))
 	c.Runtime.artefact(a)

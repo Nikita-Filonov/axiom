@@ -44,6 +44,33 @@ func TestNewArtefact_NilOptionPanics(t *testing.T) {
 	assert.Panics(t, func() { axiom.NewTextArtefact("note", "text", nil) })
 }
 
+func TestNewTextArtefact_PreservesCallerOptions(t *testing.T) {
+	source := axiom.NewArtefactKey[string]("example.source")
+	options := []axiom.ArtefactOption{
+		axiom.WithArtefactName("fallback"),
+		axiom.WithArtefactType(axiom.ArtefactTypeJSON),
+		axiom.WithArtefactData([]byte("{}")),
+		source.Value("client"),
+	}
+	before := axiom.NewArtefact(options...)
+
+	// The constructor must leave the unused tail of the slice intact.
+	attachment := axiom.NewTextArtefact("", "", options[:1]...)
+	assert.Empty(t, attachment.Name)
+	assert.Equal(t, before, axiom.NewArtefact(options...))
+}
+
+func TestArtefactConstructors_EmptyPayloads(t *testing.T) {
+	fallback := axiom.WithArtefactData([]byte("fallback"))
+	assert.Nil(t, axiom.NewBytesArtefact("nil", nil, fallback).Data)
+	assert.Equal(t, []byte{}, axiom.NewBytesArtefact("empty", []byte{}, fallback).Data)
+	assert.Equal(t, []byte{}, axiom.NewTextArtefact("empty", "", fallback).Data)
+
+	payload, err := axiom.NewJSONArtefact("nil", nil, fallback)
+	require.NoError(t, err)
+	assert.Equal(t, []byte("null"), payload.Data)
+}
+
 func TestArtefactConstructors_RequiredFieldsTakePrecedence(t *testing.T) {
 	source := axiom.NewArtefactKey[string]("example.source")
 	options := []axiom.ArtefactOption{
@@ -115,6 +142,17 @@ func TestNewJSONArtefact_OK(t *testing.T) {
 
 	assert.Equal(t, float64(1), decoded["id"]) // json.Unmarshal -> float64
 	assert.Equal(t, "test", decoded["name"])
+}
+
+func TestNewJSONArtefact_EncodesBeforeApplyingOptions(t *testing.T) {
+	payload := map[string]int{"status": 200}
+	attachment, err := axiom.NewJSONArtefact("response", payload, func(*axiom.Artefact) {
+		payload["status"] = 500
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, 500, payload["status"])
+	assert.JSONEq(t, `{"status":200}`, string(attachment.Data))
 }
 
 func TestNewJSONArtefact_Error(t *testing.T) {

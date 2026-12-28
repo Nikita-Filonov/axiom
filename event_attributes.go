@@ -1,9 +1,6 @@
 package axiom
 
-import (
-	"fmt"
-	"maps"
-)
+import "fmt"
 
 // EventAttributes holds typed values for one [Event]. Its zero value is empty.
 // Entries are immutable. Values are stored without deep copying, so callers
@@ -25,9 +22,7 @@ func (a EventAttributes) with(options ...EventAttributeOption) EventAttributes {
 		return a
 	}
 
-	b := eventAttributesBuilder{values: make(map[any]any, len(a.values)+len(options))}
-	maps.Copy(b.values, a.values)
-
+	b := eventAttributesBuilder{values: copyValues(a.values, len(options))}
 	for _, option := range options {
 		option(&b)
 	}
@@ -47,12 +42,7 @@ func WithEventAttributeValue[T any](key EventAttributeKey[T], value T) EventAttr
 // A stored nil interface returns the zero value with true. An invalid key panics.
 func GetEventAttributeValue[T any](attributes EventAttributes, key EventAttributeKey[T]) (T, bool) {
 	key.validate()
-	value, ok := attributes.values[key]
-	if !ok || value == nil {
-		var zero T
-		return zero, ok
-	}
-	return value.(T), true
+	return lookupValue[T](attributes.values, key)
 }
 
 // MustEventAttributeValue returns the value under key or panics if it is absent

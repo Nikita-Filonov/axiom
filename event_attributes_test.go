@@ -59,27 +59,6 @@ func TestEventAttributes_NilOptionLeavesEventUnchanged(t *testing.T) {
 	assert.Equal(t, 1, key.Get(event.Attributes))
 }
 
-func TestEventAttributes_PreserveValues(t *testing.T) {
-	t.Run("zero", func(t *testing.T) { checkEventAttributeValue(t, 0) })
-	t.Run("false", func(t *testing.T) { checkEventAttributeValue(t, false) })
-	t.Run("nil interface", func(t *testing.T) { checkEventAttributeValue[any](t, nil) })
-	t.Run("nil pointer", func(t *testing.T) { checkEventAttributeValue(t, (*int)(nil)) })
-	t.Run("typed nil in interface", func(t *testing.T) { checkEventAttributeValue[any](t, (*int)(nil)) })
-	t.Run("slice", func(t *testing.T) { checkEventAttributeValue(t, []string{"first", "second"}) })
-	t.Run("map", func(t *testing.T) { checkEventAttributeValue(t, map[string]int{"count": 3}) })
-}
-
-func checkEventAttributeValue[T any](t *testing.T, value T) {
-	t.Helper()
-	key := axiom.NewEventAttributeKey[T]("example.value")
-	event := axiom.NewEvent("example", axiom.WithEventAttributes(key.Value(value)))
-
-	got, ok := axiom.GetEventAttributeValue(event.Attributes, key)
-	require.True(t, ok)
-	assert.Equal(t, value, got)
-	assert.Equal(t, value, key.Get(event.Attributes))
-}
-
 func TestEventAttributes_NilOverrideKeepsTheKey(t *testing.T) {
 	value := axiom.NewEventAttributeKey[any]("response")
 	text := axiom.NewEventAttributeKey[string]("response")

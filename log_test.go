@@ -33,6 +33,21 @@ func TestNewLog_NilOptionPanics(t *testing.T) {
 	assert.Panics(t, func() { axiom.NewInfoLog("invalid", nil) })
 }
 
+func TestNewWarningLog_PreservesCallerOptions(t *testing.T) {
+	code := axiom.NewLogKey[int]("http.status_code")
+	options := []axiom.LogOption{
+		axiom.WithLogText("fallback"),
+		axiom.WithLogLevel(axiom.LogLevelError),
+		code.Value(503),
+	}
+	before := axiom.NewLog(options...)
+
+	// The constructor must leave the unused tail of the slice intact.
+	entry := axiom.NewWarningLog("", options[:1]...)
+	assert.Empty(t, entry.Text)
+	assert.Equal(t, before, axiom.NewLog(options...))
+}
+
 func TestLogConstructors_RequiredFieldsTakePrecedence(t *testing.T) {
 	code := axiom.NewLogKey[int]("http.status_code")
 	for _, tc := range []struct {

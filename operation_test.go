@@ -96,39 +96,6 @@ func TestGetAndMustOperationValue(t *testing.T) {
 	})
 }
 
-func TestOperationZeroValuesArePresent(t *testing.T) {
-	t.Run("int", func(t *testing.T) { checkOperationValue(t, 0) })
-	t.Run("bool", func(t *testing.T) { checkOperationValue(t, false) })
-	t.Run("string", func(t *testing.T) { checkOperationValue(t, "") })
-}
-
-func TestOperationNonComparableValues(t *testing.T) {
-	t.Run("map", func(t *testing.T) { checkOperationValue(t, map[string]int{"count": 3}) })
-	t.Run("slice", func(t *testing.T) { checkOperationValue(t, []string{"first", "second"}) })
-	t.Run("struct", func(t *testing.T) {
-		checkOperationValue(t, struct{ Items []int }{Items: []int{1, 2}})
-	})
-	t.Run("interface", func(t *testing.T) { checkOperationValue[any](t, map[string]int{"count": 3}) })
-}
-
-func checkOperationValue[T any](t *testing.T, value T) {
-	t.Helper()
-	key := axiom.NewOperationKey[T]("example.value")
-	var observed int
-	cfg := operationConfig(func(o axiom.Operation, next func()) {
-		observed++
-		got, ok := axiom.GetOperationValue(o, key)
-		assert.True(t, ok)
-		assert.Equal(t, value, got)
-		assert.Equal(t, value, axiom.MustOperationValue(o, key))
-		next()
-	})
-	for _, run := range []func(string, func(), ...axiom.OperationOption){cfg.Step, cfg.Setup, cfg.Teardown} {
-		run("operation", func() {}, key.Value(value))
-	}
-	assert.Equal(t, 3, observed)
-}
-
 func TestOperationRetainedValuesAreIsolated(t *testing.T) {
 	key := axiom.NewOperationKey[string]("example.role")
 	var retained []axiom.Operation

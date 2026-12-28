@@ -106,13 +106,21 @@ The test passes. Changing the actual status to `500` would change the output but
 | `NewNilAssert(actual, msg, options...)`             | A value expected to be nil.      |
 | `NewNotNilAssert(actual, msg, options...)`          | A value expected to be non-nil.  |
 
-For a custom assertion, use `NewAssert` with `WithAssertType`, `WithAssertMessage`,
-`WithAssertExpected`, `WithAssertActual` and `WithAssertError`. It applies options in order to an empty
-assertion. The last setting for each field or key wins. A `nil` option panics when applied.
-
-The constructors in the table apply options first, then set the type, message and operands.
+These constructors apply options first, then set the type, message and operands.
 Unused fields are cleared to `nil`. For example, `NewEqualAssert(200, 500, "status", WithAssertActual(200))`
-still records `500` as the actual value. [Typed values](#typed-values) are preserved.
+still records `500` as the actual value. Typed values are preserved.
+
+For a custom assertion, use `NewAssert`. It applies options in order. The last setting for each field or key wins.
+A `nil` option panics when applied.
+
+| Option                        | Default | Behavior                                             |
+|-------------------------------|---------|------------------------------------------------------|
+| `WithAssertType(kind)`        | `""`    | Set the assertion type.                              |
+| `WithAssertMessage(msg)`      | `""`    | Describe the check.                                  |
+| `WithAssertExpected(value)`   | `nil`   | Record the expected value.                           |
+| `WithAssertActual(value)`     | `nil`   | Record the observed value.                           |
+| `WithAssertError(err)`        | `nil`   | Record the error.                                    |
+| `WithAssertValue(key, value)` | Absent  | Set a [typed value](#typed-values) for assert sinks. |
 
 ### Key principles
 
@@ -125,16 +133,17 @@ still records `500` as the actual value. [Typed values](#typed-values) are prese
 ## Lifecycle
 
 ```text
-cfg.Assert(a)
-  Emit EventTypeAssert to event sinks
-  Send the full Assert to assert sinks
+cfg.Assert(a) → event sinks → assert sinks
 ```
 
-The [event](../events) carries the assertion type as `Name` and its description as `Message`. Its `Attributes` stay empty.
-Event sinks still receive the event when no assert sink is registered.
+| Receiver                 | What it receives                                                                                |
+|--------------------------|-------------------------------------------------------------------------------------------------|
+| [Event sinks](../events) | `EventTypeAssert` with `Name` from `a.Type`, `Message` from `a.Message` and empty `Attributes`. |
+| Assert sinks             | A copy of the full `Assert`, including the operands, error and typed values.                    |
 
-[Runtime](../runtime) calls assert sinks in registration order, runner sinks before case sinks.
-Each receives a copy of the full `Assert`. Setting a key on one copy leaves the other copies unchanged.
+[Runtime](../runtime) calls each group in registration order, runner sinks before case sinks.
+Event sinks run even when no assert sink is registered. If a sink panics, the panic propagates
+to the caller and the remaining sinks for this assertion are skipped.
 
 ---
 
@@ -174,8 +183,10 @@ func Example_assertSeverity() {
 
 - **Identity** — keys match by name and Go type. Use a package-qualified name to avoid collisions.
   `NewAssertKey` panics on an empty name. Reading or writing with a zero-value key panics.
-- **Presence** — `TryGet` returns `true` for a stored zero value or `nil`.
-- **Ownership** — sinks can retain an assertion. Synchronize access to shared maps, slices and pointers.
+- **Presence** — `TryGet` returns the zero value and `false` for a missing key.
+  For a stored zero value or `nil`, it returns the stored value and `true`.
+- **Ownership** — sinks can retain an assertion. Setting a key on one copy leaves the other copies unchanged.
+  Maps, slices and pointers still share their underlying data. Synchronize access across goroutines.
 - **Comparison** — `Assert` contains a map, so it cannot be compared with `==` or used as a map key.
   Compare individual fields and read typed values by key.
 - **JSON** — `json.Marshal(a)` omits typed values. A sink can explicitly export selected values.
