@@ -40,6 +40,62 @@ func TestNewAssert_Empty(t *testing.T) {
 	assert.Nil(t, a.Error)
 }
 
+func TestNewAssert_LastOptionWins(t *testing.T) {
+	a := axiom.NewAssert(
+		axiom.WithAssertType(axiom.AssertEqual),
+		axiom.WithAssertActual(500),
+		axiom.WithAssertType(axiom.AssertTrue),
+		axiom.WithAssertActual(true),
+	)
+
+	assert.Equal(t, axiom.AssertTrue, a.Type)
+	assert.Equal(t, true, a.Actual)
+}
+
+func TestNewAssert_NilOptionPanics(t *testing.T) {
+	assert.Panics(t, func() { axiom.NewAssert(nil) })
+	assert.Panics(t, func() { axiom.NewTrueAssert(true, "check", nil) })
+}
+
+func TestAssertConstructors_RequiredFieldsTakePrecedence(t *testing.T) {
+	severity := axiom.NewAssertKey[string]("example.severity")
+	options := []axiom.AssertOption{
+		axiom.WithAssertType("custom"),
+		axiom.WithAssertMessage("other"),
+		axiom.WithAssertExpected(500),
+		axiom.WithAssertActual(200),
+		axiom.WithAssertError(errors.New("other")),
+		severity.Value("minor"),
+		severity.Value("critical"),
+	}
+
+	err := errors.New("request failed")
+	for _, tc := range []struct {
+		kind     axiom.AssertType
+		input    axiom.Assert
+		expected any
+		actual   any
+		err      error
+	}{
+		{axiom.AssertEqual, axiom.NewEqualAssert(200, 500, "check", options...), 200, 500, nil},
+		{axiom.AssertTrue, axiom.NewTrueAssert(false, "check", options...), true, false, nil},
+		{axiom.AssertFalse, axiom.NewFalseAssert(true, "check", options...), false, true, nil},
+		{axiom.AssertError, axiom.NewErrorAssert(err, "check", options...), nil, nil, err},
+		{axiom.AssertNoError, axiom.NewNoErrorAssert(nil, "check", options...), nil, nil, nil},
+		{axiom.AssertNil, axiom.NewNilAssert(nil, "check", options...), nil, nil, nil},
+		{axiom.AssertNotNil, axiom.NewNotNilAssert(42, "check", options...), nil, 42, nil},
+	} {
+		t.Run(tc.kind.String(), func(t *testing.T) {
+			assert.Equal(t, tc.kind, tc.input.Type)
+			assert.Equal(t, "check", tc.input.Message)
+			assert.Equal(t, tc.expected, tc.input.Expected)
+			assert.Equal(t, tc.actual, tc.input.Actual)
+			assert.Equal(t, tc.err, tc.input.Error)
+			assert.Equal(t, "critical", severity.Get(tc.input))
+		})
+	}
+}
+
 func TestNewEqualAssert(t *testing.T) {
 	a := axiom.NewEqualAssert(10, 20, "ids must match")
 
