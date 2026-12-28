@@ -28,6 +28,44 @@ func TestNewLog_WithOptions(t *testing.T) {
 	assert.Equal(t, axiom.LogLevelInfo, l.Level)
 }
 
+func TestNewLog_NilOptionPanics(t *testing.T) {
+	assert.Panics(t, func() { axiom.NewLog(nil) })
+	assert.Panics(t, func() { axiom.NewInfoLog("invalid", nil) })
+}
+
+func TestLogConstructors_WithValues(t *testing.T) {
+	code := axiom.NewLogKey[int]("http.status_code")
+	for _, tc := range []struct {
+		level axiom.LogLevel
+		build func(string, ...axiom.LogOption) axiom.Log
+	}{
+		{axiom.LogLevelDebug, axiom.NewDebugLog},
+		{axiom.LogLevelInfo, axiom.NewInfoLog},
+		{axiom.LogLevelWarning, axiom.NewWarningLog},
+		{axiom.LogLevelError, axiom.NewErrorLog},
+		{axiom.LogLevelFatal, axiom.NewFatalLog},
+	} {
+		t.Run(tc.level.String(), func(t *testing.T) {
+			entry := tc.build("progress: 100%", code.Value(200), code.Value(201))
+
+			assert.Equal(t, tc.level, entry.Level)
+			assert.Equal(t, "progress: 100%", entry.Text)
+			assert.Equal(t, 201, code.Get(entry))
+		})
+	}
+}
+
+func TestLogConstructors_OptionsOverrideDefaults(t *testing.T) {
+	entry := axiom.NewWarningLog(
+		"response",
+		axiom.WithLogLevel(axiom.LogLevelError),
+		axiom.WithLogTextf("request failed: %d", 503),
+	)
+
+	assert.Equal(t, axiom.LogLevelError, entry.Level)
+	assert.Equal(t, "request failed: 503", entry.Text)
+}
+
 func TestWithLogText(t *testing.T) {
 	l := axiom.NewLog(
 		axiom.WithLogText("text"),

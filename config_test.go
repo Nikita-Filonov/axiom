@@ -220,6 +220,49 @@ func TestConfig_Log_DelegatesToRuntimeSink(t *testing.T) {
 	assert.Equal(t, "hello", events[0].Message)
 }
 
+func TestConfig_Log_OnlyLogSinksReceiveTypedValues(t *testing.T) {
+	code := axiom.NewLogKey[int]("http.status_code")
+	cfg := &axiom.Config{}
+	var order []string
+	cfg.Runtime.EmitEventSink(func(e axiom.Event) {
+		order = append(order, "event")
+		assert.Equal(t, axiom.EventTypeLog, e.Type)
+		assert.Equal(t, "error", e.Name)
+		assert.Equal(t, "request failed", e.Message)
+		assert.Zero(t, e.Attributes)
+	})
+	cfg.Runtime.EmitLogSink(func(entry axiom.Log) {
+		order = append(order, "log")
+		assert.Equal(t, axiom.LogLevelError, entry.Level)
+		assert.Equal(t, "request failed", entry.Text)
+		assert.Equal(t, 503, code.Get(entry))
+	})
+
+	cfg.Log(axiom.NewErrorLog("request failed", code.Value(503)))
+
+	assert.Equal(t, []string{"event", "log"}, order)
+}
+
+func TestConfig_Log_SinksReceiveIndependentCopies(t *testing.T) {
+	code := axiom.NewLogKey[int]("http.status_code")
+	original := axiom.NewInfoLog("response", code.Value(200))
+	override := code.Value(500)
+
+	var first, second axiom.Log
+	cfg := &axiom.Config{}
+	cfg.Runtime.EmitLogSink(func(entry axiom.Log) {
+		override(&entry)
+		first = entry
+	})
+	cfg.Runtime.EmitLogSink(func(entry axiom.Log) { second = entry })
+
+	cfg.Log(original)
+
+	assert.Equal(t, 500, code.Get(first))
+	assert.Equal(t, 200, code.Get(second))
+	assert.Equal(t, 200, code.Get(original))
+}
+
 func TestConfig_Assert_DelegatesToRuntimeSink(t *testing.T) {
 	var received axiom.Assert
 	var events []axiom.Event
