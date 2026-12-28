@@ -264,45 +264,61 @@ func TestConfig_Log_SinksReceiveIndependentCopies(t *testing.T) {
 }
 
 func TestConfig_Assert_DelegatesToRuntimeSink(t *testing.T) {
+	severity := axiom.NewAssertKey[string]("example.severity")
+	override := severity.Value("minor")
 	var received axiom.Assert
 	var events []axiom.Event
 
 	rt := axiom.NewRuntime(
+		axiom.WithRuntimeAssertSink(func(a axiom.Assert) {
+			assert.Len(t, events, 1)
+			override(&a)
+			assert.Equal(t, "minor", severity.Get(a))
+		}),
 		axiom.WithRuntimeAssertSink(func(a axiom.Assert) { received = a }),
 		axiom.WithRuntimeEventSink(func(e axiom.Event) { events = append(events, e) }),
 	)
 	cfg := &axiom.Config{Runtime: rt}
-	input := axiom.Assert{
-		Type:    axiom.AssertEqual,
-		Message: "test",
-	}
+	input := axiom.NewEqualAssert(200, 500, "status", severity.Value("critical"))
 
 	cfg.Assert(input)
 
 	assert.Equal(t, input, received)
+	assert.Equal(t, "critical", severity.Get(received))
 	require.Len(t, events, 1)
 	assert.Equal(t, axiom.EventTypeAssert, events[0].Type)
-	assert.Equal(t, "test", events[0].Message)
+	assert.Equal(t, "equal", events[0].Name)
+	assert.Equal(t, "status", events[0].Message)
+	assert.Zero(t, events[0].Attributes)
 }
 
 func TestConfig_Artefact_DelegatesToRuntimeSink(t *testing.T) {
+	source := axiom.NewArtefactKey[string]("example.source")
+	override := source.Value("server")
 	var received axiom.Artefact
 	var events []axiom.Event
 
 	rt := axiom.NewRuntime(
+		axiom.WithRuntimeArtefactSink(func(a axiom.Artefact) {
+			assert.Len(t, events, 1)
+			override(&a)
+			assert.Equal(t, "server", source.Get(a))
+		}),
 		axiom.WithRuntimeArtefactSink(func(a axiom.Artefact) { received = a }),
 		axiom.WithRuntimeEventSink(func(e axiom.Event) { events = append(events, e) }),
 	)
 	cfg := &axiom.Config{Runtime: rt}
-	art := axiom.NewTextArtefact("file", "payload")
+	art := axiom.NewTextArtefact("file", "payload", source.Value("client"))
 
 	cfg.Artefact(art)
 
 	assert.Equal(t, art, received)
+	assert.Equal(t, "client", source.Get(received))
 	require.Len(t, events, 1)
 	assert.Equal(t, axiom.EventTypeArtefact, events[0].Type)
 	assert.Equal(t, axiom.ArtefactTypeText.String(), events[0].Name)
 	assert.Equal(t, "file", events[0].Message)
+	assert.Zero(t, events[0].Attributes)
 }
 
 func TestConfig_Setup_WrapsCalled(t *testing.T) {
