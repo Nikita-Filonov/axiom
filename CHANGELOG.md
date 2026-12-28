@@ -308,6 +308,13 @@ Plugin releases using these wrappers must depend on a core release with the Oper
 ### testlogger v0.43.0 — 2026-12-28
 
 - Updated the minimum Axiom core dependency to `v1.28.0`.
+- Added [`WithLogAttributes` and `WithLogAttributeMapper`](plugins/testlogger/docs/CONFIGURATION.md#log-attributes)
+  to pass `slog` fields on one message and map selected typed log values. Direct fields come first.
+  Mappers run in registration order when the initial level check passes.
+- Fixed [logger initialization](plugins/testlogger/docs/LIFECYCLE.md#first-use) when a factory calls
+  `SkipNow` or `FailNow`. The attempt keeps its Go test result and cleanup can log without a panic.
+- **Breaking change for positional `testlogger.Config` literals** — the new `LogAttributeMappers` field
+  changes the struct layout. Use named fields such as `testlogger.Config{Logger: logger}`.
 
 ### testotel v0.12.0 — 2026-12-28
 
