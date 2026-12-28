@@ -187,7 +187,7 @@ following folders:
 - [./docs/resource](./docs/resource) — runner-scoped shared resources, lifecycle, concurrency, deterministic teardown, typed keys
 - [./docs/policies](./docs/policies) — resource setup failures, cleanup order, panic handling, and resource sharing across runners
 - [./docs/meta](./docs/meta) — metadata: tags, labels, severity, epics, features, stories, layers
-- [./docs/log](./docs/log) — structured logging via Runtime log sinks
+- [./docs/log](./docs/log) — structured messages and typed values for runtime log sinks
 - [./docs/assert](./docs/assert) — structured assertion events and runtime assert sinks
 - [./docs/artefacts](./docs/artefact) — binary and structured test outputs
 - [./docs/parallel](./docs/parallel) — parallel execution flags and merging behavior

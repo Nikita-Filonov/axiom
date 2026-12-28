@@ -40,4 +40,4 @@ The [documentation index](../README.md) lists all guides and examples.
 | **Event**     | A raw fact about a lifecycle transition, failure or emitted value.                                               |
 | **Artefact**  | Named output such as text, JSON or binary data that a reporter can save or attach.                               |
 | **Assert**    | A structured description of a check, including the expectation, observed value or error.                         |
-| **Log**       | A message with a severity level that sinks can filter, print or forward.                                         |
+| **Log**       | A message with a severity level and optional typed values for log sinks.                                         |

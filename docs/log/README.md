@@ -1,6 +1,7 @@
 # 📘 Log
 
-A `Log` carries a message (`Text`) and its level (`Level`). Use a sink to print, filter or forward messages.
+A `Log` carries a message (`Text`), its level (`Level`) and optional typed values.
+Use a sink to print, filter or forward messages.
 
 ---
 
@@ -10,6 +11,7 @@ A `Log` carries a message (`Text`) and its level (`Level`). Use a sink to print,
 - [Example](#example)
 - [Configuration](#configuration)
 - [Lifecycle](#lifecycle)
+- [Typed values](#typed-values)
 - [Output and filtering](#output-and-filtering)
 
 ---
@@ -19,7 +21,7 @@ A `Log` carries a message (`Text`) and its level (`Level`). Use a sink to print,
 - **Default** — Axiom neither prints messages nor filters them by level.
 - **Runner** — register `WithRuntimeLogSink` in `WithRunnerRuntime` for all cases.
 - **Case** — add sinks in `WithCaseRuntime` for one scenario.
-- **Config** — `cfg.Log(log)` sends a message to the current attempt's sinks.
+- **Config** — `cfg.Log(entry)` sends the message to the current attempt's sinks.
 
 > **Even a fatal log leaves the test running.** Use `cfg.T().Fatal` to fail and stop the current test.
 
@@ -103,41 +105,137 @@ cfg.Log(axiom.NewInfoLogf("progress: %d%%", 100))
 
 ### Log levels
 
-| Level             | Plain text            | Formatted text                    |
-|-------------------|-----------------------|-----------------------------------|
-| `LogLevelDebug`   | `NewDebugLog(text)`   | `NewDebugLogf(format, args...)`   |
-| `LogLevelInfo`    | `NewInfoLog(text)`    | `NewInfoLogf(format, args...)`    |
-| `LogLevelWarning` | `NewWarningLog(text)` | `NewWarningLogf(format, args...)` |
-| `LogLevelError`   | `NewErrorLog(text)`   | `NewErrorLogf(format, args...)`   |
-| `LogLevelFatal`   | `NewFatalLog(text)`   | `NewFatalLogf(format, args...)`   |
+| Level             | Plain text                        | Formatted text                    |
+|-------------------|-----------------------------------|-----------------------------------|
+| `LogLevelDebug`   | `NewDebugLog(text, options...)`   | `NewDebugLogf(format, args...)`   |
+| `LogLevelInfo`    | `NewInfoLog(text, options...)`    | `NewInfoLogf(format, args...)`    |
+| `LogLevelWarning` | `NewWarningLog(text, options...)` | `NewWarningLogf(format, args...)` |
+| `LogLevelError`   | `NewErrorLog(text, options...)`   | `NewErrorLogf(format, args...)`   |
+| `LogLevelFatal`   | `NewFatalLog(text, options...)`   | `NewFatalLogf(format, args...)`   |
 
 The level classifies the message. Logging alone does not fail, skip, or stop a test, including at `Fatal` level.
 
 ### Log options
 
-Use `NewLog` with options when composing a message or choosing the level dynamically.
+Plain-text constructors set the text and level first, then apply each `LogOption` in order.
+`NewLog()` starts with empty text, an empty level and no values. The last setting for each field
+or key wins. A `nil` option panics during construction.
+
+The `*Logf` constructors treat every argument after the format string as a formatting argument.
+To combine formatting and options, use `NewLog` with `WithLogTextf` or pass the result of
+`fmt.Sprintf` to a plain-text constructor.
 
 ```go
 level := axiom.LogLevelInfo
+requestID := axiom.NewLogKey[string]("example/http.request_id")
 
 cfg.Log(axiom.NewLog(
 	axiom.WithLogLevel(level),
 	axiom.WithLogTextf("user: %s", "user-123"),
+	requestID.Value("abc-123"),
 ))
 ```
 
-`WithLogText(text)` sets literal text. `WithLogTextf(format, args...)` formats it with `fmt.Sprintf`.
-Options apply in order. The last text option wins. `NewLog()` without options returns empty text and an empty level.
+| Option                             | Effect                                            |
+|------------------------------------|---------------------------------------------------|
+| `WithLogLevel(level)`              | Set the level.                                    |
+| `WithLogText(text)`                | Set literal text.                                 |
+| `WithLogTextf(format, args...)`    | Format the text with `fmt.Sprintf`.               |
+| `WithLogValue(key, value)`         | Set a [typed value](#typed-values) for log sinks. |
 
 ---
 
 ## Lifecycle
 
-1. `cfg.Log` emits an [`EventTypeLog` event](../events) with the level as `Name` and the text as `Message`.
-2. [Runtime](../runtime) passes the full `Log` to the registered log sinks in order,
-   runner sinks first, then case sinks.
+```text
+cfg.Log(entry)
+  Emit EventTypeLog to event sinks
+  Send the full Log to log sinks
+```
 
+The [event](../events) carries the level as `Name` and the text as `Message`. Its `Attributes` stay empty.
 Event sinks still receive the event when no log sink is registered.
+
+[Runtime](../runtime) calls log sinks in registration order, runner sinks before case sinks.
+Each receives a copy of the full `Log`. Setting a key on one copy leaves the other copies unchanged.
+
+---
+
+## Typed values
+
+Use a `LogKey[T]` to pass a value to a sink without formatting it into the message.
+This sink prints the request ID and elapsed time only when the publisher supplies both.
+
+```go
+package example_test
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/Nikita-Filonov/axiom"
+)
+
+var (
+	duration  = axiom.NewLogKey[time.Duration]("example/http.duration")
+	requestID = axiom.NewLogKey[string]("example/http.request_id")
+)
+
+func printResponse(entry axiom.Log) {
+	id, hasID := requestID.TryGet(entry)
+	elapsed, hasDuration := duration.TryGet(entry)
+	if hasID && hasDuration {
+		fmt.Println(entry.Text, id, elapsed)
+	}
+}
+
+func TestLogValues(t *testing.T) {
+
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
+	runner := axiom.NewRunner(
+		axiom.WithRunnerRuntime(axiom.WithRuntimeLogSink(printResponse)),
+	)
+
+	c := axiom.NewCase(axiom.WithCaseName("create user"))
+
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
+
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
+		cfg.Log(axiom.NewInfoLog(
+			"Response",
+			requestID.Value("abc-123"),
+			duration.Value(150*time.Millisecond),
+		))
+	})
+}
+```
+
+**Expected result**
+
+```text
+Response abc-123 150ms
+```
+
+| Key method          | Free function              | Result                      |
+|---------------------|----------------------------|-----------------------------|
+| `key.Value(value)`  | `WithLogValue(key, value)` | Option for one message      |
+| `key.TryGet(entry)` | `GetLogValue(entry, key)`  | Value and presence flag     |
+| `key.Get(entry)`    | `MustLogValue(entry, key)` | Value, or panic when absent |
+
+- **Identity** — keys match by name and Go type. Use a package-qualified name to avoid collisions.
+  `NewLogKey` panics on an empty name. Reading or writing with a zero-value key panics.
+- **Presence** — `TryGet` returns `true` for a stored zero value or `nil`.
+- **Ownership** — sinks can retain a message. Maps, slices and pointers still share their underlying data.
+  Synchronize access when sharing mutable values across goroutines.
+- **Comparison** — `Log` contains a map, so it cannot be compared with `==` or used as a map key.
+  Compare individual fields and read typed values by key.
+- **JSON** — `json.Marshal(entry)` includes only `Text` and `Level`. A sink can explicitly export selected values.
 
 ---
 

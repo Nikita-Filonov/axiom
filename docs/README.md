@@ -24,7 +24,7 @@ framework. Each subfolder provides focused reference material and examples.
 - [./resource](./resource) — runner-scoped shared resources, lifecycle, concurrency, deterministic teardown, typed keys
 - [./policies](./policies) — resource setup failures, cleanup order, panic handling, and resource sharing across runners
 - [./meta](./meta) — tags, labels, severity, epics, features, stories, layers
-- [./log](./log) — structured logging via Runtime log sinks
+- [./log](./log) — structured messages and typed values for runtime log sinks
 - [./assert](./assert) — structured assertion events and runtime assert sinks
 - [./artefact](./artefact) — binary and structured test outputs
 - [./parallel](./parallel) — parallel execution flags (Runner-level & Case-level overrides)
