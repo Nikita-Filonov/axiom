@@ -31,7 +31,7 @@
 Axiom and the plugin are versioned independently. Run this command from your Go module.
 
 ```sh
-go get github.com/Nikita-Filonov/axiom@v1.27.0 github.com/Nikita-Filonov/axiom/plugins/testleaks@v0.10.0
+go get github.com/Nikita-Filonov/axiom@v1.28.0 github.com/Nikita-Filonov/axiom/plugins/testleaks@v0.11.0
 ```
 
 ---

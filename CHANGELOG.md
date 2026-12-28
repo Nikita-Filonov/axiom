@@ -277,6 +277,62 @@ Plugin releases using these wrappers must depend on a core release with the Oper
 
 ## Independently versioned plugins
 
+### testallure v0.51.0 — 2026-12-28
+
+- Updated the minimum Axiom core dependency to `v1.28.0`.
+
+### testassert v0.40.0 — 2026-12-28
+
+- Updated the minimum Axiom core dependency to `v1.28.0`.
+
+### testenv v0.13.0 — 2026-12-28
+
+- Updated the minimum Axiom core dependency to `v1.28.0`.
+
+### testexplain v0.28.0 — 2026-12-28
+
+- Updated the minimum Axiom core dependency to `v1.28.0`.
+
+### testflags v0.15.0 — 2026-12-28
+
+- Updated the minimum Axiom core dependency to `v1.28.0`.
+
+### testjunit v0.12.0 — 2026-12-28
+
+- Updated the minimum Axiom core dependency to `v1.28.0`.
+
+### testleaks v0.11.0 — 2026-12-28
+
+- Updated the minimum Axiom core dependency to `v1.28.0`.
+
+### testlogger v0.43.0 — 2026-12-28
+
+- Updated the minimum Axiom core dependency to `v1.28.0`.
+
+### testotel v0.12.0 — 2026-12-28
+
+- Updated the minimum Axiom core dependency to `v1.28.0`.
+
+### testquarantine v0.22.0 — 2026-12-28
+
+- Updated the minimum Axiom core dependency to `v1.28.0`.
+
+### teststats v0.45.0 — 2026-12-28
+
+- Updated the minimum Axiom core dependency to `v1.28.0`.
+
+### testtags v0.43.0 — 2026-12-28
+
+- Updated the minimum Axiom core dependency to `v1.28.0`.
+
+### testtimeout v0.23.0 — 2026-12-28
+
+- Updated the minimum Axiom core dependency to `v1.28.0`.
+
+### testtracing v0.28.0 — 2026-12-28
+
+- Updated the minimum Axiom core dependency to `v1.28.0`.
+
 ### testlogger v0.42.0 — 2026-12-28
 
 - Added [`WithLoggerFactory`](plugins/testlogger/docs/CONFIGURATION.md#per-attempt-logger) to create a logger
@@ -821,20 +877,20 @@ documented here as of 2026-12-28. Plugin versions are independent of the core ve
 
 | Plugin           | First version in period | Latest version     |
 |------------------|-------------------------|--------------------|
-| `testallure`     | `v0.13.0`               | `v0.50.0`          |
-| `testassert`     | `v0.10.0`               | `v0.39.0`          |
-| `testenv`        | `v0.1.0`                | `v0.12.0`          |
-| `testexplain`    | `v0.1.0`                | `v0.27.0`          |
-| `testflags`      | `v0.1.0`                | `v0.14.0`          |
-| `testjunit`      | `v0.1.0`                | `v0.11.0`          |
-| `testleaks`      | `v0.1.0`                | `v0.10.0`          |
-| `testlogger`     | `v0.12.0`               | `v0.42.0`          |
-| `testotel`       | `v0.1.0`                | `v0.11.0`          |
-| `testquarantine` | `v0.1.0`                | `v0.21.0`          |
-| `teststats`      | `v0.13.0`               | `v0.44.0`          |
-| `testtags`       | `v0.13.0`               | `v0.42.0`          |
-| `testtimeout`    | `v0.1.0`                | `v0.22.0`          |
-| `testtracing`    | `v0.1.0`                | `v0.27.0`          |
+| `testallure`     | `v0.13.0`               | `v0.51.0`          |
+| `testassert`     | `v0.10.0`               | `v0.40.0`          |
+| `testenv`        | `v0.1.0`                | `v0.13.0`          |
+| `testexplain`    | `v0.1.0`                | `v0.28.0`          |
+| `testflags`      | `v0.1.0`                | `v0.15.0`          |
+| `testjunit`      | `v0.1.0`                | `v0.12.0`          |
+| `testleaks`      | `v0.1.0`                | `v0.11.0`          |
+| `testlogger`     | `v0.12.0`               | `v0.43.0`          |
+| `testotel`       | `v0.1.0`                | `v0.12.0`          |
+| `testquarantine` | `v0.1.0`                | `v0.22.0`          |
+| `teststats`      | `v0.13.0`               | `v0.45.0`          |
+| `testtags`       | `v0.13.0`               | `v0.43.0`          |
+| `testtimeout`    | `v0.1.0`                | `v0.23.0`          |
+| `testtracing`    | `v0.1.0`                | `v0.28.0`          |
 
 Notable plugin changes in this period:
 
