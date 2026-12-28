@@ -1,9 +1,6 @@
 package axiom
 
-import (
-	"fmt"
-	"maps"
-)
+import "fmt"
 
 // WithLogValue stores value under key for one message. It panics for an
 // invalid key. Values are stored without deep copying. The option may be
@@ -11,11 +8,7 @@ import (
 func WithLogValue[T any](key LogKey[T], value T) LogOption {
 	key.validate()
 	return func(l *Log) {
-		// A caller can apply the option to a copy of an existing log.
-		values := make(map[any]any, len(l.values)+1)
-		maps.Copy(values, l.values)
-		values[key] = value
-		l.values = values
+		l.values = copyWithValue(l.values, key, value)
 	}
 }
 
@@ -23,12 +16,7 @@ func WithLogValue[T any](key LogKey[T], value T) LogOption {
 // interface returns the zero value with true. An invalid key panics.
 func GetLogValue[T any](entry Log, key LogKey[T]) (T, bool) {
 	key.validate()
-	value, ok := entry.values[key]
-	if !ok || value == nil {
-		var zero T
-		return zero, ok
-	}
-	return value.(T), true
+	return lookupValue[T](entry.values, key)
 }
 
 // MustLogValue returns the value under key or panics if it is absent or the

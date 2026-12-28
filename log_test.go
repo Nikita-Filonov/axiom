@@ -33,7 +33,7 @@ func TestNewLog_NilOptionPanics(t *testing.T) {
 	assert.Panics(t, func() { axiom.NewInfoLog("invalid", nil) })
 }
 
-func TestLogConstructors_WithValues(t *testing.T) {
+func TestLogConstructors_RequiredFieldsTakePrecedence(t *testing.T) {
 	code := axiom.NewLogKey[int]("http.status_code")
 	for _, tc := range []struct {
 		level axiom.LogLevel
@@ -46,7 +46,13 @@ func TestLogConstructors_WithValues(t *testing.T) {
 		{axiom.LogLevelFatal, axiom.NewFatalLog},
 	} {
 		t.Run(tc.level.String(), func(t *testing.T) {
-			entry := tc.build("progress: 100%", code.Value(200), code.Value(201))
+			entry := tc.build(
+				"progress: 100%",
+				axiom.WithLogLevel("custom"),
+				axiom.WithLogTextf("request failed: %d", 503),
+				code.Value(200),
+				code.Value(201),
+			)
 
 			assert.Equal(t, tc.level, entry.Level)
 			assert.Equal(t, "progress: 100%", entry.Text)
@@ -55,9 +61,10 @@ func TestLogConstructors_WithValues(t *testing.T) {
 	}
 }
 
-func TestLogConstructors_OptionsOverrideDefaults(t *testing.T) {
-	entry := axiom.NewWarningLog(
-		"response",
+func TestNewLog_LastOptionWins(t *testing.T) {
+	entry := axiom.NewLog(
+		axiom.WithLogLevel(axiom.LogLevelWarning),
+		axiom.WithLogText("response"),
 		axiom.WithLogLevel(axiom.LogLevelError),
 		axiom.WithLogTextf("request failed: %d", 503),
 	)

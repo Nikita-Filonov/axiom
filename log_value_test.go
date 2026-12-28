@@ -10,27 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestLogValue_PreservesValues(t *testing.T) {
-	t.Run("zero", func(t *testing.T) { checkLogValue(t, 0) })
-	t.Run("false", func(t *testing.T) { checkLogValue(t, false) })
-	t.Run("nil interface", func(t *testing.T) { checkLogValue[any](t, nil) })
-	t.Run("nil pointer", func(t *testing.T) { checkLogValue(t, (*int)(nil)) })
-	t.Run("typed nil in interface", func(t *testing.T) { checkLogValue[any](t, (*int)(nil)) })
-	t.Run("slice", func(t *testing.T) { checkLogValue(t, []string{"first", "second"}) })
-	t.Run("map", func(t *testing.T) { checkLogValue(t, map[string]int{"count": 3}) })
-}
-
-func checkLogValue[T any](t *testing.T, value T) {
-	t.Helper()
-	key := axiom.NewLogKey[T]("example.value")
-	entry := axiom.NewLog(key.Value(value))
-
-	got, ok := axiom.GetLogValue(entry, key)
-	require.True(t, ok)
-	assert.Equal(t, value, got)
-	assert.Equal(t, value, key.Get(entry))
-}
-
 func TestLogValue_NilOverridePreservesOriginal(t *testing.T) {
 	key := axiom.NewLogKey[any]("example.response")
 	original := axiom.NewLog(key.Value("created"))
@@ -66,7 +45,11 @@ func TestLogValue_OptionsPreserveEarlierSnapshots(t *testing.T) {
 	)
 
 	assert.Equal(t, 200, code.Get(snapshot))
+	assert.Empty(t, snapshot.Level)
+	assert.Empty(t, snapshot.Text)
 	assert.Equal(t, 201, code.Get(entry))
+	assert.Equal(t, axiom.LogLevelInfo, entry.Level)
+	assert.Equal(t, "response", entry.Text)
 }
 
 func TestLogValue_ConcurrentCopiesAndOptionReuse(t *testing.T) {

@@ -1,6 +1,9 @@
 package axiom
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // LogLevel classifies a structured Log for runtime sinks.
 type LogLevel string
@@ -33,12 +36,12 @@ type Log struct {
 	values map[any]any
 }
 
-// LogOption configures a [Log] after the constructor sets its initial text
-// and level. Options run in order. The last setting for each field or key
-// wins. A nil option panics when applied.
+// LogOption configures a [Log]. Options run in order. The last setting for
+// each field or key wins. Plain-text constructors set their level and text
+// last. A nil option panics when applied.
 type LogOption func(*Log)
 
-// NewLog applies options to an empty [Log].
+// NewLog applies options to an empty [Log] in the order supplied.
 func NewLog(options ...LogOption) Log {
 	l := Log{}
 	for _, option := range options {
@@ -63,14 +66,14 @@ func WithLogLevel(level LogLevel) LogOption {
 	return func(l *Log) { l.Level = level }
 }
 
-// NewDebugLog sets the literal text and [LogLevelDebug], then applies options.
+// NewDebugLog applies options, then sets the literal text and [LogLevelDebug].
 func NewDebugLog(text string, options ...LogOption) Log {
-	defaults := []LogOption{
+	required := []LogOption{
 		WithLogLevel(LogLevelDebug),
 		WithLogText(text),
 	}
 
-	return NewLog(append(defaults, options...)...)
+	return NewLog(slices.Concat(options, required)...)
 }
 
 // NewDebugLogf creates a debug-level log message using [fmt.Sprintf].
@@ -78,14 +81,14 @@ func NewDebugLogf(format string, args ...any) Log {
 	return NewDebugLog(fmt.Sprintf(format, args...))
 }
 
-// NewInfoLog sets the literal text and [LogLevelInfo], then applies options.
+// NewInfoLog applies options, then sets the literal text and [LogLevelInfo].
 func NewInfoLog(text string, options ...LogOption) Log {
-	defaults := []LogOption{
+	required := []LogOption{
 		WithLogLevel(LogLevelInfo),
 		WithLogText(text),
 	}
 
-	return NewLog(append(defaults, options...)...)
+	return NewLog(slices.Concat(options, required)...)
 }
 
 // NewInfoLogf creates an info-level log message using [fmt.Sprintf].
@@ -93,14 +96,14 @@ func NewInfoLogf(format string, args ...any) Log {
 	return NewInfoLog(fmt.Sprintf(format, args...))
 }
 
-// NewWarningLog sets the literal text and [LogLevelWarning], then applies options.
+// NewWarningLog applies options, then sets the literal text and [LogLevelWarning].
 func NewWarningLog(text string, options ...LogOption) Log {
-	defaults := []LogOption{
+	required := []LogOption{
 		WithLogLevel(LogLevelWarning),
 		WithLogText(text),
 	}
 
-	return NewLog(append(defaults, options...)...)
+	return NewLog(slices.Concat(options, required)...)
 }
 
 // NewWarningLogf creates a warning-level log message using [fmt.Sprintf].
@@ -108,14 +111,14 @@ func NewWarningLogf(format string, args ...any) Log {
 	return NewWarningLog(fmt.Sprintf(format, args...))
 }
 
-// NewErrorLog sets the literal text and [LogLevelError], then applies options.
+// NewErrorLog applies options, then sets the literal text and [LogLevelError].
 func NewErrorLog(text string, options ...LogOption) Log {
-	defaults := []LogOption{
+	required := []LogOption{
 		WithLogLevel(LogLevelError),
 		WithLogText(text),
 	}
 
-	return NewLog(append(defaults, options...)...)
+	return NewLog(slices.Concat(options, required)...)
 }
 
 // NewErrorLogf creates an error-level log message using [fmt.Sprintf].
@@ -123,14 +126,14 @@ func NewErrorLogf(format string, args ...any) Log {
 	return NewErrorLog(fmt.Sprintf(format, args...))
 }
 
-// NewFatalLog sets the literal text and [LogLevelFatal], then applies options.
+// NewFatalLog applies options, then sets the literal text and [LogLevelFatal].
 func NewFatalLog(text string, options ...LogOption) Log {
-	defaults := []LogOption{
+	required := []LogOption{
 		WithLogLevel(LogLevelFatal),
 		WithLogText(text),
 	}
 
-	return NewLog(append(defaults, options...)...)
+	return NewLog(slices.Concat(options, required)...)
 }
 
 // NewFatalLogf creates a fatal-level log message using [fmt.Sprintf].
