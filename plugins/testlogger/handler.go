@@ -2,38 +2,35 @@ package testlogger
 
 import (
 	"log/slog"
-	"sync"
 
 	"github.com/Nikita-Filonov/axiom"
 )
 
 type handler struct {
-	cfg    *axiom.Config
-	logger func() *slog.Logger
+	cfg     *axiom.Config
+	logger  func() *slog.Logger
+	mappers []func(axiom.Log) []slog.Attr
 }
 
 func newHandler(cfg *axiom.Config, settings Config) *handler {
-	if settings.LoggerFactory == nil {
-		return &handler{
-			cfg:    cfg,
-			logger: func() *slog.Logger { return settings.Logger },
-		}
+	return &handler{
+		cfg:     cfg,
+		logger:  newLoggerProvider(cfg, settings),
+		mappers: settings.LogAttributeMappers,
 	}
-
-	initLogger := sync.OnceValue(func() *slog.Logger {
-		if logger := settings.LoggerFactory(cfg); logger != nil {
-			return logger
-		}
-
-		panic("testlogger: logger factory returned nil")
-	})
-
-	return &handler{cfg: cfg, logger: initLogger}
 }
 
 func (h *handler) handleLog(entry axiom.Log) {
 	logger := h.logger()
-	logger.Log(h.cfg.Context.Raw, MapLevel(entry.Level), entry.Text)
+	ctx := h.cfg.Context.Raw
+	level := MapLevel(entry.Level)
+
+	// LogAttrs checks the level only after its arguments have been evaluated.
+	if len(h.mappers) > 0 && !logger.Enabled(ctx, level) {
+		return
+	}
+
+	logger.LogAttrs(ctx, level, entry.Text, h.attributesFor(entry)...)
 }
 
 func (h *handler) wrapStep(operation axiom.Operation, next axiom.StepAction) axiom.StepAction {

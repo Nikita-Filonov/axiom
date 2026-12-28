@@ -93,14 +93,15 @@ level=DEBUG msg="preparing request"
 
 `Plugin` applies options once, in order. Repeating an option in the same call never duplicates a record.
 
-| Option                  | Default        | Behavior                                              |
-|-------------------------|----------------|-------------------------------------------------------|
-| `WithLogger(logger)`    | Text on stdout | Share a logger across attempts.                       |
-| `WithLoggerFactory(fn)` | Off            | Create a logger on first use in each attempt.         |
-| `WithStepLogs()`        | Off            | Log step names at Info with `operation=step`.         |
-| `WithSetupLogs()`       | Off            | Log setup names at Info with `operation=setup`.       |
-| `WithTeardownLogs()`    | Off            | Log teardown names at Info with `operation=teardown`. |
-| `WithArtefactLogs()`    | Off            | Log artefact metadata and full text or JSON at Debug. |
+| Option                       | Default        | Behavior                                                     |
+|------------------------------|----------------|--------------------------------------------------------------|
+| `WithLogger(logger)`         | Text on stdout | Share a logger across attempts.                              |
+| `WithLoggerFactory(fn)`      | Off            | Create a logger on first use in each attempt.                |
+| `WithLogAttributeMapper(fn)` | None           | Append attributes derived from an enabled `cfg.Log` message. |
+| `WithStepLogs()`             | Off            | Log step names at Info with `operation=step`.                |
+| `WithSetupLogs()`            | Off            | Log setup names at Info with `operation=setup`.              |
+| `WithTeardownLogs()`         | Off            | Log teardown names at Info with `operation=teardown`.        |
+| `WithArtefactLogs()`         | Off            | Log artefact metadata and full text or JSON at Debug.        |
 
 > **Redact sensitive data before calling `cfg.Artefact`.** [Artefact logs](docs/CONFIGURATION.md#steps-and-artefacts)
 > include the entire text or JSON payload when the logger accepts Debug.
@@ -111,11 +112,19 @@ Use a [shared logger](docs/CONFIGURATION.md#shared-logger) for one destination o
 [per-attempt logger](docs/CONFIGURATION.md#per-attempt-logger) to write to each Go subtest.
 The last of `WithLogger` and `WithLoggerFactory` wins.
 
+### Log attributes
+
+Pass `testlogger.WithLogAttributes(attrs...)` to `axiom.NewInfoLog` or another constructor that
+accepts `axiom.LogOption` to add fields to one message. Register `WithLogAttributeMapper` on the
+plugin to turn selected [typed log values](../../docs/log#typed-values) into fields across messages.
+See [log attributes](docs/CONFIGURATION.md#log-attributes) for a combined example.
+
 ---
 
 ## Lifecycle
 
 - The factory runs on [first use](docs/LIFECYCLE.md#first-use), before level filtering. Silent attempts skip it.
+- If the factory calls `SkipNow` or `FailNow`, that installation discards later records, including cleanup logs.
 - Each retry starts fresh. Parallel attempts can call the factory concurrently.
 - The caller owns [output cleanup](docs/LIFECYCLE.md#output-cleanup).
 
@@ -128,6 +137,6 @@ The logger receives the current [`cfg.Context.Raw`](../../docs/config) with ever
 
 ## Documentation
 
-- [Configuration](docs/CONFIGURATION.md) — choose a logger, select records and map log levels.
+- [Configuration](docs/CONFIGURATION.md) — choose a logger, add attributes, select records and map log levels.
 - [Lifecycle](docs/LIFECYCLE.md) — registration, first use, operation order, failures and cleanup.
-- [Runnable examples](example_test.go) — JSON output, attempt numbers and a step with a text artefact.
+- [Runnable examples](example_test.go) — JSON output, attempt numbers, attributes and a step with a text artefact.

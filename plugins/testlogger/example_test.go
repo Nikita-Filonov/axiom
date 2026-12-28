@@ -51,6 +51,47 @@ func ExampleWithLoggerFactory() {
 	// level=INFO msg=started attempt=2
 }
 
+func ExampleWithLogAttributes() {
+	var output bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{ReplaceAttr: omitTime}))
+	cfg := &axiom.Config{}
+	testlogger.Plugin(testlogger.WithLogger(logger))(cfg)
+
+	cfg.Log(axiom.NewInfoLog(
+		"response",
+		testlogger.WithLogAttributes(slog.Int("status", 201), slog.Bool("cached", false)),
+	))
+	fmt.Print(output.String())
+	// Output: {"level":"INFO","msg":"response","status":201,"cached":false}
+}
+
+func ExampleWithLogAttributeMapper() {
+	requestID := axiom.NewLogKey[string]("example/http.request_id")
+	requestAttributes := func(entry axiom.Log) []slog.Attr {
+		id, ok := requestID.TryGet(entry)
+		if !ok {
+			return nil
+		}
+		return []slog.Attr{slog.String("request_id", id)}
+	}
+
+	var output bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{ReplaceAttr: omitTime}))
+	plugin := testlogger.Plugin(
+		testlogger.WithLogger(logger),
+		testlogger.WithLogAttributeMapper(requestAttributes),
+	)
+
+	cfg := &axiom.Config{}
+	plugin(cfg)
+	cfg.Log(axiom.NewInfoLog("started"))
+	cfg.Log(axiom.NewInfoLog("response", requestID.Value("abc-123")))
+	fmt.Print(output.String())
+	// Output:
+	// level=INFO msg=started
+	// level=INFO msg=response request_id=abc-123
+}
+
 func ExampleWithStepLogs() {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{
@@ -58,13 +99,14 @@ func ExampleWithStepLogs() {
 		ReplaceAttr: omitTime,
 	}))
 
-	cfg := &axiom.Config{}
-	testlogger.Plugin(
+	plugin := testlogger.Plugin(
 		testlogger.WithLogger(logger),
 		testlogger.WithStepLogs(),
 		testlogger.WithArtefactLogs(),
-	)(cfg)
+	)
 
+	cfg := &axiom.Config{}
+	plugin(cfg)
 	cfg.Step("Read status", func() {
 		cfg.Artefact(axiom.NewTextArtefact("status", "ready"))
 	})

@@ -74,3 +74,19 @@ func TestArtefactLogs_RespectCurrentLevelAndContext(t *testing.T) {
 	assert.Same(t, t.Context(), entry.ctx)
 	assert.Equal(t, "two", entry.record.Message)
 }
+
+func TestArtefactLogs_PanicStopsLaterSinks(t *testing.T) {
+	factory := func(*axiom.Config) *slog.Logger { panic("factory failed") }
+	plugin := testlogger.Plugin(testlogger.WithLoggerFactory(factory), testlogger.WithArtefactLogs())
+
+	var events []axiom.EventType
+	cfg := &axiom.Config{}
+	plugin(cfg)
+	cfg.Runtime.EmitEventSink(func(event axiom.Event) { events = append(events, event.Type) })
+	cfg.Runtime.EmitArtefactSink(func(axiom.Artefact) { t.Error("artefact delivered after panic") })
+
+	assert.PanicsWithValue(t, "factory failed", func() {
+		cfg.Artefact(axiom.NewTextArtefact("body", "ok"))
+	})
+	assert.Equal(t, []axiom.EventType{axiom.EventTypeArtefact}, events)
+}

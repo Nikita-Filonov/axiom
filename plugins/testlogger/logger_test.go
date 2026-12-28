@@ -44,13 +44,19 @@ func TestPlugin_CustomLoggerFormattingAttributesAndFiltering(t *testing.T) {
 	cfg.Log(axiom.NewInfoLog("filtered"))
 	assert.Empty(t, output.String())
 
-	cfg.Log(axiom.NewWarningLog("quoted \"text\"\nnext line"))
+	cfg.Log(axiom.NewWarningLog(
+		"quoted \"text\"\nnext line",
+		testlogger.WithLogAttributes(slog.Group("http", slog.Int("status", 503))),
+	))
 	var record map[string]any
 	require.NoError(t, json.Unmarshal(output.Bytes(), &record))
 	assert.Equal(t, "WARN", record["level"])
 	assert.Equal(t, "quoted \"text\"\nnext line", record["msg"])
 	assert.Equal(t, "payments", record["service"])
-	assert.Equal(t, map[string]any{"id": "case-1"}, record["test"])
+	assert.Equal(t, map[string]any{
+		"id":   "case-1",
+		"http": map[string]any{"status": float64(503)},
+	}, record["test"])
 
 	output.Reset()
 	level.Set(slog.LevelDebug)
@@ -61,6 +67,15 @@ func TestPlugin_CustomLoggerFormattingAttributesAndFiltering(t *testing.T) {
 type logEntry struct {
 	ctx    context.Context
 	record slog.Record
+}
+
+func (e logEntry) attributes() []slog.Attr {
+	var attrs []slog.Attr
+	e.record.Attrs(func(attr slog.Attr) bool {
+		attrs = append(attrs, attr)
+		return true
+	})
+	return attrs
 }
 
 type recordingHandler struct {
@@ -106,7 +121,13 @@ func TestPlugin_UsesContextAtLogTime(t *testing.T) {
 func TestPlugin_ConcurrentInstallationsAndLogging(t *testing.T) {
 	const count = 32
 	var output bytes.Buffer
-	plugin := testlogger.Plugin(testlogger.WithLogger(slog.New(slog.NewJSONHandler(&output, nil))))
+	source := testlogger.WithLogAttributes(slog.String("source", "client"))
+	plugin := testlogger.Plugin(
+		testlogger.WithLogger(slog.New(slog.NewJSONHandler(&output, nil))),
+		testlogger.WithLogAttributeMapper(func(entry axiom.Log) []slog.Attr {
+			return []slog.Attr{slog.String("id", entry.Text)}
+		}),
+	)
 	shared := &axiom.Config{}
 	plugin(shared)
 
@@ -115,8 +136,8 @@ func TestPlugin_ConcurrentInstallationsAndLogging(t *testing.T) {
 		wg.Go(func() {
 			cfg := &axiom.Config{}
 			plugin(cfg)
-			cfg.Log(axiom.NewInfoLog(fmt.Sprintf("own-%d", i)))
-			shared.Log(axiom.NewInfoLog(fmt.Sprintf("shared-%d", i)))
+			cfg.Log(axiom.NewInfoLog(fmt.Sprintf("own-%d", i), source))
+			shared.Log(axiom.NewInfoLog(fmt.Sprintf("shared-%d", i), source))
 		})
 	}
 	wg.Wait()
@@ -125,9 +146,13 @@ func TestPlugin_ConcurrentInstallationsAndLogging(t *testing.T) {
 	seen := make(map[string]bool)
 	for range count * 2 {
 		var record struct {
+			ID      string `json:"id"`
+			Source  string `json:"source"`
 			Message string `json:"msg"`
 		}
 		require.NoError(t, decoder.Decode(&record))
+		assert.Equal(t, "client", record.Source)
+		assert.Equal(t, record.Message, record.ID)
 		assert.False(t, seen[record.Message], "duplicate record %q", record.Message)
 		seen[record.Message] = true
 	}

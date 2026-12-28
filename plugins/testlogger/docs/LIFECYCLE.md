@@ -11,6 +11,7 @@ can bind output to the current Go subtest.
 
 - [Registration](#registration)
 - [First use](#first-use)
+- [Message delivery](#message-delivery)
 - [Operation order](#operation-order)
 - [Output cleanup](#output-cleanup)
 
@@ -38,12 +39,35 @@ enabled artefact creates the logger. This can happen in an outer test wrapper be
 | Scenario                        | Factory calls                                                   |
 |---------------------------------|-----------------------------------------------------------------|
 | No selected records             | None.                                                           |
-| Concurrent first records        | Once per installation. All callers use the same result.         |
+| Concurrent first records        | Once per installation. Other callers wait for the factory.      |
 | Retry                           | Once on first use in the new attempt.                           |
 | Parallel attempts               | Each attempt can call the factory concurrently with the others. |
 | Factory panics or returns nil   | Once. Every use in that installation repeats the panic.         |
 
+If the factory calls `SkipNow` or `FailNow`, Go stops the calling goroutine through `runtime.Goexit`.
+That installation discards records from waiting callers and subsequent calls, including cleanup.
+The factory runs again on first use in a new attempt.
+
 Handlers must support concurrent calls, including calls from the same attempt.
+
+---
+
+## Message delivery
+
+For each `cfg.Log` call, Axiom sends the automatic event before it calls the log sinks.
+Each installation uses its own logger and [attribute mappers](CONFIGURATION.md#log-attributes).
+
+```text
+cfg.Log → event sinks → log sink → get logger → check level → run mappers → logger.LogAttrs
+```
+
+- If the initial `logger.Enabled` check rejects the level, the plugin skips the mappers.
+  `LogAttrs` checks the level again. A handler can also filter the completed record after mapping.
+- Operation and artefact records bypass the mappers.
+- Registered mappers may run concurrently, even within one attempt.
+  Read the supplied log directly. Logging through the same plugin from a mapper would call it recursively.
+- If a mapper panics, the current record is not written. The panic propagates to the caller,
+  skipping later mappers and log sinks for that message.
 
 ---
 
@@ -64,7 +88,9 @@ also panics, its panic takes precedence. Calling `SkipNow` or `FailNow` while lo
 before the action starts.
 
 Operation and artefact records go directly to `slog` without extra `cfg.Log` calls.
-Other plugins still receive the original events and artefacts.
+Axiom emits the artefact event before calling the artefact sinks in registration order.
+Filtering the record leaves the artefact unchanged. If the factory or handler panics while
+logging it, the panic propagates and later sinks miss that artefact.
 
 ---
 

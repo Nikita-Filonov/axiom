@@ -3,6 +3,7 @@ package testlogger_test
 import (
 	"bytes"
 	"log/slog"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -42,6 +43,35 @@ func TestLoggerFactory_ConcurrentFirstUse(t *testing.T) {
 	assert.Equal(t, count, bytes.Count(output.Bytes(), []byte("msg=sent")))
 	assert.Equal(t, count, bytes.Count(output.Bytes(), []byte("msg=send operation=step")))
 	assert.Equal(t, count, bytes.Count(output.Bytes(), []byte("msg=ok artefact=body")))
+}
+
+func TestLoggerFactory_GoexitStopsOnlyTheFirstCaller(t *testing.T) {
+	factory := func(*axiom.Config) *slog.Logger {
+		runtime.Goexit()
+		return nil
+	}
+	plugin := testlogger.Plugin(
+		testlogger.WithLoggerFactory(factory),
+		testlogger.WithLogAttributeMapper(func(axiom.Log) []slog.Attr {
+			t.Error("mapper ran after the factory exited")
+			return nil
+		}),
+	)
+	cfg := &axiom.Config{}
+	plugin(cfg)
+
+	const count = 32
+	var returned atomic.Int64
+	var group sync.WaitGroup
+	for range count {
+		group.Go(func() {
+			cfg.Log(axiom.NewInfoLog("sent"))
+			returned.Add(1)
+		})
+	}
+	group.Wait()
+
+	assert.EqualValues(t, count-1, returned.Load())
 }
 
 func TestLoggerFactory_FirstRecordCanBeFiltered(t *testing.T) {

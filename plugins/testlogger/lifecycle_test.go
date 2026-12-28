@@ -123,6 +123,28 @@ func TestPlugin_RunnerAndCaseSelectLogsIndependently(t *testing.T) {
 	assert.Contains(t, string(lines[2]), "msg=send scope=case operation=step")
 }
 
+func TestPlugin_LogAttributeMappersAreLocalToEachInstallation(t *testing.T) {
+	id := axiom.NewLogKey[string]("example.request_id")
+	mapped := newRecordingHandler(slog.LevelInfo)
+	plain := newRecordingHandler(slog.LevelInfo)
+	cfg := &axiom.Config{}
+	testlogger.Plugin(
+		testlogger.WithLogger(slog.New(mapped)),
+		testlogger.WithLogAttributeMapper(func(entry axiom.Log) []slog.Attr {
+			return []slog.Attr{slog.String("id", id.Get(entry))}
+		}),
+	)(cfg)
+	testlogger.Plugin(testlogger.WithLogger(slog.New(plain)))(cfg)
+
+	status := slog.Int("status", 200)
+	cfg.Log(axiom.NewInfoLog("response", id.Value("abc"), testlogger.WithLogAttributes(status)))
+
+	require.Len(t, mapped.entries, 1)
+	require.Len(t, plain.entries, 1)
+	assert.Equal(t, []slog.Attr{status, slog.String("id", "abc")}, mapped.entries[0].attributes())
+	assert.Equal(t, []slog.Attr{status}, plain.entries[0].attributes())
+}
+
 func TestPlugin_StepMustReachWrapper(t *testing.T) {
 	var output bytes.Buffer
 	cfg := &axiom.Config{}
@@ -227,22 +249,48 @@ func TestPlugin_TeardownPanicTakesPrecedenceOverLoggingPanic(t *testing.T) {
 	assert.Equal(t, []string{"close failed"}, failures)
 }
 
-func TestLoggerFactory_SkipNowStopsTheStep(t *testing.T) {
-	factory := func(cfg *axiom.Config) *slog.Logger {
-		cfg.T().SkipNow()
-		return nil
+func TestLoggerFactory_SkipNowStopsAttemptAndAllowsCleanup(t *testing.T) {
+	tests := []struct {
+		name string
+		emit func(*axiom.Config)
+	}{
+		{"log", func(cfg *axiom.Config) { cfg.Log(axiom.NewInfoLog("started")) }},
+		{"artefact", func(cfg *axiom.Config) { cfg.Artefact(axiom.NewTextArtefact("body", "ok")) }},
+		{"step", func(cfg *axiom.Config) {
+			cfg.Step("send", func() { cfg.T().Error("step ran after SkipNow") })
+		}},
 	}
-	plugin := testlogger.Plugin(testlogger.WithLoggerFactory(factory), testlogger.WithStepLogs())
-	runner := axiom.NewRunner(axiom.WithRunnerPlugins(plugin))
 
-	var actions []string
-	runner.RunCase(t, axiom.NewCase(axiom.WithCaseName("skip")), func(cfg *axiom.Config) {
-		actions = append(actions, "before")
-		cfg.Step("send", func() { actions = append(actions, "send") })
-		actions = append(actions, "after")
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var calls int
+			factory := func(cfg *axiom.Config) *slog.Logger {
+				calls++
+				cfg.T().SkipNow()
+				return nil
+			}
+			plugin := testlogger.Plugin(
+				testlogger.WithLoggerFactory(factory),
+				testlogger.WithStepLogs(),
+				testlogger.WithArtefactLogs(),
+			)
+			runner := axiom.NewRunner(axiom.WithRunnerPlugins(plugin))
 
-	assert.Equal(t, []string{"before"}, actions)
+			var cleanedUp bool
+			runner.RunCase(t, axiom.NewCase(axiom.WithCaseName("skip")), func(cfg *axiom.Config) {
+				cfg.T().Cleanup(func() {
+					assert.True(t, cfg.T().Skipped())
+					assert.NotPanics(t, func() { cfg.Log(axiom.NewInfoLog("cleaning up")) })
+					cleanedUp = true
+				})
+				tt.emit(cfg)
+				cfg.T().Error("attempt continued after SkipNow")
+			})
+
+			assert.True(t, cleanedUp)
+			assert.Equal(t, 1, calls)
+		})
+	}
 }
 
 func TestLoggerFactory_FirstLogFromOuterWrapper(t *testing.T) {

@@ -8,8 +8,9 @@ import "github.com/Nikita-Filonov/axiom"
 // If logging an operation panics, the wrapper still calls the next action.
 // It rethrows the logging panic only if the action returns normally.
 //
-// Options apply once, in order. A nil option or nil final logger or factory
-// panics. Each installation forwards records independently.
+// Options apply once, in order. A nil option, nil log attribute mapper or
+// nil final logger or factory panics. Each installation forwards records
+// independently.
 func Plugin(options ...ConfigOption) axiom.Plugin {
 	settings := newConfig(options...)
 

@@ -11,6 +11,7 @@ Choose where test logs go and which operations and artefacts to include.
 - [Logger selection](#logger-selection)
 - [Shared logger](#shared-logger)
 - [Per-attempt logger](#per-attempt-logger)
+- [Log attributes](#log-attributes)
 - [Steps and artefacts](#steps-and-artefacts)
 - [Log levels and context](#log-levels-and-context)
 
@@ -101,6 +102,85 @@ On a retry, [first use](LIFECYCLE.md#first-use) creates a logger for the new sub
 
 > **Do not log through the same plugin inside its factory.** The nested call would wait for the
 > factory to return.
+
+---
+
+## Log attributes
+
+Pass `WithLogAttributes` to `axiom.NewLog` or a plain-text constructor such as `axiom.NewInfoLog`.
+The `*Logf` constructors accept formatting arguments only.
+Use `WithLogAttributeMapper` on the plugin when a library supplies an [Axiom log key](../../../docs/log#typed-values).
+The library can publish its value without importing `testlogger` or `log/slog`.
+
+This example adds the HTTP status directly and maps a request ID only when present.
+Save it as `attributes_test.go` and run `go test -v -count=1 attributes_test.go`.
+
+```go
+package example_test
+
+import (
+	"log/slog"
+	"testing"
+
+	"github.com/Nikita-Filonov/axiom"
+	"github.com/Nikita-Filonov/axiom/plugins/testlogger"
+)
+
+var requestID = axiom.NewLogKey[string]("example/http.request_id")
+
+func requestAttributes(entry axiom.Log) []slog.Attr {
+	id, ok := requestID.TryGet(entry)
+	if !ok {
+		return nil
+	}
+	return []slog.Attr{slog.String("request_id", id)}
+}
+
+func TestLogAttributes(t *testing.T) {
+
+	// -------------------------------------------------------------------------
+	// Runner-level defaults
+	// -------------------------------------------------------------------------
+
+	plugin := testlogger.Plugin(testlogger.WithLogAttributeMapper(requestAttributes))
+	runner := axiom.NewRunner(axiom.WithRunnerPlugins(plugin))
+	c := axiom.NewCase(axiom.WithCaseName("create user"))
+
+	// -------------------------------------------------------------------------
+	// Test execution
+	// -------------------------------------------------------------------------
+
+	runner.RunCase(t, c, func(cfg *axiom.Config) {
+		cfg.Log(axiom.NewInfoLog("starting"))
+		cfg.Log(axiom.NewInfoLog(
+			"response",
+			requestID.Value("abc-123"),
+			testlogger.WithLogAttributes(slog.Int("status", 201)),
+		))
+	})
+}
+```
+
+**Expected result**
+
+The default logger writes two lines. Timestamps are omitted below.
+
+```text
+level=INFO msg=starting
+level=INFO msg=response status=201 request_id=abc-123
+```
+
+- **Order** — each `WithLogAttributes` call appends fields in call order. Mapper results follow in
+  registration order. The plugin preserves duplicate names and leaves formatting to the handler.
+- **Scope** — every `testlogger` installation receives the message's direct fields. Each installation
+  runs only its own mappers. The automatic log event has no attributes.
+- **Empty values** — an empty attribute list or a mapper returning `nil` adds nothing.
+  `Plugin` rejects `WithLogAttributeMapper(nil)` with a panic.
+- **Ownership** — `WithLogAttributes` copies the attribute slice when called. Values inside attributes
+  can still share maps, slices and pointers. `Plugin` copies the configured mapper list once.
+  Keep shared data safe for concurrent reads.
+
+See [message delivery](LIFECYCLE.md#message-delivery) for filtering, concurrent calls and panics.
 
 ---
 
