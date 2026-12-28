@@ -5,6 +5,25 @@ versions and plugin versions are independent. The first core release in this per
 
 ## Core versions
 
+### v1.28.0 — 2026-12-28
+
+- Added typed values for [logs](docs/log/README.md#typed-values), [assertions](docs/assert/README.md#typed-values)
+  and [artefacts](docs/artefact/README.md#typed-values) with `LogKey[T]`, `AssertKey[T]` and `ArtefactKey[T]`.
+  Pass `key.Value(value)` to a constructor and read it in the corresponding sink with `Get` or `TryGet`.
+  Automatic event payloads and JSON output stay unchanged.
+- Specialized constructors apply caller options first, then set their required fields. For example,
+  `NewWarningLog` always sets `LogLevelWarning` and `NewEqualAssert` preserves both operands.
+  The last value for each key wins.
+- **Breaking change for constructor function types** — plain-text log constructors and specialized assertion
+  and artefact constructors now accept `...LogOption`, `...AssertOption` and `...ArtefactOption`, respectively.
+  Existing direct calls still work. Update callback types or wrap the constructor, for example
+  `func(text string) axiom.Log { return axiom.NewInfoLog(text) }`. The `Config` methods and `*Logf` signatures
+  are unchanged.
+- **Breaking change for `Log`, `Assert` and `Artefact` literals** — use named fields such as
+  `axiom.Log{Text: "ready", Level: axiom.LogLevelInfo}` in place of positional literals.
+  `Log` and `Assert` now contain maps and cannot be compared with `==` or used as map keys.
+  Compare individual fields or group records by `LogLevel` or `AssertType`.
+
 ### v1.27.0 — 2026-12-27
 
 - **Breaking change for [metadata](docs/meta)** — `Meta.Labels` and `WithMetaLabels` now use
