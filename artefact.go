@@ -2,6 +2,7 @@ package axiom
 
 import (
 	"encoding/json"
+	"slices"
 )
 
 // ArtefactType identifies the format of an Artefact's data.
@@ -19,18 +20,26 @@ func (t ArtefactType) String() string {
 	return string(t)
 }
 
-// Artefact carries named output bytes to runtime artefact sinks. Axiom does
-// not persist the data; a configured sink decides how to store or report it.
+// Artefact carries named output bytes to runtime artefact sinks. Axiom leaves
+// storage and reporting to the configured sinks.
+//
+// Artefact sinks can read typed values with [ArtefactKey]. Setting a key on a
+// copy leaves the original unchanged. JSON and the automatic [EventTypeArtefact]
+// event omit these values.
 type Artefact struct {
 	Name string
 	Type ArtefactType
 	Data []byte
+
+	values map[any]any
 }
 
-// ArtefactOption configures an Artefact.
+// ArtefactOption configures an [Artefact]. Options run in order. The last
+// setting for each field or key wins. Specialized constructors set their name,
+// type and data last. A nil option panics when applied.
 type ArtefactOption func(*Artefact)
 
-// NewArtefact returns an Artefact with the supplied options.
+// NewArtefact applies options to an empty [Artefact] in the order supplied.
 func NewArtefact(options ...ArtefactOption) Artefact {
 	a := Artefact{}
 	for _, option := range options {
@@ -55,35 +64,44 @@ func WithArtefactData(data []byte) ArtefactOption {
 	return func(a *Artefact) { a.Data = data }
 }
 
-// NewJSONArtefact marshals v as indented JSON. It returns a marshal error
-// without an Artefact when v cannot be encoded.
-func NewJSONArtefact(name string, v any) (Artefact, error) {
+// NewJSONArtefact marshals v as indented JSON. On failure it returns the zero
+// [Artefact] and the error without applying options. On success it applies
+// options, then sets the name, [ArtefactTypeJSON] and encoded data.
+func NewJSONArtefact(name string, v any, options ...ArtefactOption) (Artefact, error) {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return Artefact{}, err
 	}
 
-	return NewArtefact(
+	required := []ArtefactOption{
 		WithArtefactName(name),
 		WithArtefactType(ArtefactTypeJSON),
 		WithArtefactData(data),
-	), nil
+	}
+
+	return NewArtefact(slices.Concat(options, required)...), nil
 }
 
-// NewTextArtefact returns an Artefact containing the bytes of text.
-func NewTextArtefact(name string, text string) Artefact {
-	return NewArtefact(
+// NewTextArtefact applies options, then sets the name, [ArtefactTypeText]
+// and the bytes of text.
+func NewTextArtefact(name, text string, options ...ArtefactOption) Artefact {
+	required := []ArtefactOption{
 		WithArtefactName(name),
 		WithArtefactType(ArtefactTypeText),
 		WithArtefactData([]byte(text)),
-	)
+	}
+
+	return NewArtefact(slices.Concat(options, required)...)
 }
 
-// NewBytesArtefact returns an Artefact holding data without copying it.
-func NewBytesArtefact(name string, data []byte) Artefact {
-	return NewArtefact(
+// NewBytesArtefact applies options, then sets the name, [ArtefactTypeBytes]
+// and data. It retains the supplied slice without copying it.
+func NewBytesArtefact(name string, data []byte, options ...ArtefactOption) Artefact {
+	required := []ArtefactOption{
 		WithArtefactName(name),
 		WithArtefactType(ArtefactTypeBytes),
 		WithArtefactData(data),
-	)
+	}
+
+	return NewArtefact(slices.Concat(options, required)...)
 }
